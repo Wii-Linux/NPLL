@@ -42,7 +42,7 @@
 /*
  * RTC and control registers
  */
-/* number of seconds which have passed since 1/1/2000, after the bias is accounted for */
+/* after software accounts of the bias in SRAM, this provides the number of seconds which have passed since 1/1/2000 */
 #define RTC_COUNTER    0x20000000u
 /* WiiUbrew claims it's a snapshot of RTC_COUNTER but I can't get this to work */
 #define RTC_SNAPSHOT   0x20400000u
