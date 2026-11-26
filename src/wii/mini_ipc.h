@@ -38,6 +38,13 @@
 
 #define IPC_MINI_CODE_BOOT2_RUN     0x00050000
 
+/* power management: only supported in downstream versions of MINI */
+#define IPC_MINI_CODE_PM_SUPPORTED          0x00800000
+#define IPC_MINI_CODE_PM_LOAD_MEM1MAP       0x00800002
+#define IPC_MINI_CODE_PM_IS_MEM1MAP_LOADED  0x00800003
+#define IPC_MINI_PM_MAGIC                   0x574c6e78 /* ASCII 'WLnx' */
+#define IPC_MINI_PM_VERSION_MEM1MAP         0x00010003
+
 #define IPC_MINI_CODE_SDHC_DISCOVER 0x00020000
 #define IPC_MINI_CODE_SDHC_EXIT     0x00020001
 
