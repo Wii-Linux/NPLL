@@ -60,7 +60,6 @@ static inline void dcache_flush_invalidate(void *p, size_t len) {
 	asm volatile("sync ; isync" ::: "memory");
 }
 
-
 static inline void dcache_flush_icache_invalidate(const void *p, size_t len) {
 	u32 a, b;
 
@@ -73,6 +72,17 @@ static inline void dcache_flush_icache_invalidate(const void *p, size_t len) {
 	asm volatile("sync ; isync" ::: "memory");
 }
 
+static inline void icache_invalidate(const void *p, size_t len) {
+	u32 a, b;
+
+	a = (uintptr_t)p & ~0x1fu;
+	b = ((uintptr_t)p + len + 0x1fu) & ~0x1fu;
+
+	for ( ; a < b; a += 32)
+		asm volatile("icbi 0,%0" : : "b"(a) : "memory");
+
+	asm volatile("sync ; isync" ::: "memory");
+}
 
 #define sync() asm volatile("sync; isync" ::: "memory")
 #define barrier() asm volatile ("" ::: "memory")
