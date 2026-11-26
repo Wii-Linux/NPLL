@@ -50,10 +50,6 @@ static u32 arm_payload[] = {
 };
 
 int IOS_DevShaExploit(void) {
-	// check if we already have permissions
-	if (HW_AHBPROT == 0xffffffff)
-		return 0;
-
 	IOS_Reset();
 	// backup the start, then copy our shellcode to mem1
 	u32 *mem1 = (u32 *)MEM1_CACHED_BASE;
