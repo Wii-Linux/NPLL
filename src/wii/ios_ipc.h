@@ -28,6 +28,7 @@ extern int IOS_Open(const char *filename, u32 mode);
 extern int IOS_Close(int fd);
 extern i32 IOS_Read(i32 fd, void *buf, u32 len);
 extern i32 IOS_Write(i32 fd, const void *buf, u32 len);
+extern int IOS_Ioctl(int fd, u32 cmd, const void *in, u32 inLen, void *out, u32 outLen);
 extern i32 IOS_Seek(i32 fd, i32 offset, u32 whence);
 extern int IOS_Ioctlv(int fd, u32 cmd, u32 in_count, u32 out_count, ios_ioctlv_t *vec);
 extern int IOS_IoctlvReboot(int fd, u32 cmd, u32 in_count, u32 out_count, ios_ioctlv_t *vec);

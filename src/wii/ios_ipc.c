@@ -158,6 +158,58 @@ int IOS_Open(const char *filename, u32 mode) {
 	return ipc.result;
 }
 
+i32 IOS_Write(i32 fd, const void *buf, u32 len) {
+	int ret;
+
+	dcache_flush(buf, len);
+	memset(&ipc, 0, sizeof ipc);
+
+	ipc.cmd = 4;
+	ipc.fd = fd;
+	ipc.arg[0] = IPC_PTR(buf);
+	ipc.arg[1] = len;
+
+	ret = ipc_send_request();
+	if (ret)
+		return ret;
+
+	ret = ipc_recv_reply();
+	if (ret)
+		return ret;
+
+	return ipc.result;
+}
+
+int IOS_Ioctl(int fd, u32 cmd, const void *in, u32 inLen, void *out, u32 outLen) {
+	int ret;
+
+	if (inLen)
+		dcache_flush(in, inLen);
+	if (outLen)
+		dcache_flush(out, outLen);
+	memset(&ipc, 0, sizeof ipc);
+
+	ipc.cmd = 6;
+	ipc.fd = fd;
+	ipc.arg[0] = cmd;
+	ipc.arg[1] = inLen ? IPC_PTR(in) : 0;
+	ipc.arg[2] = inLen;
+	ipc.arg[3] = outLen ? IPC_PTR(out) : 0;
+	ipc.arg[4] = outLen;
+
+	ret = ipc_send_request();
+	if (ret)
+		return ret;
+
+	ret = ipc_recv_reply();
+	if (ret)
+		return ret;
+
+	if (outLen)
+		dcache_invalidate(out, outLen);
+	return ipc.result;
+}
+
 int IOS_Close(int fd) {
 	int ret;
 
