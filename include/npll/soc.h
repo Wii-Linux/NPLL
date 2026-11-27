@@ -158,9 +158,14 @@
 #  define PI_CHIPID_UNK          0x00000fff
 
 #define MI_MEM_CONFIG            _FLIPPER_MI_REG(0x28)
-#  define MI_MEM_CONFIG_32M          0x0000u /* FIXME: this seems wrong... observed on Latte in native mode, I don't think any GC dev boards had 32M */
+#  define MI_MEM_CONFIG_16M          0x0000u /* FIXME: Latte also reports this but has 32M */
+#  define MI_MEM_CONFIG_32M          0x0001u
 #  define MI_MEM_CONFIG_24M          0x0002u /* observed on retail GC/Wii/vWii */
 #  define MI_MEM_CONFIG_48M          0x0003u /* according to https://github.com/Wack0/entii-for-workcubes/blob/c9b041da0f6114824c3451fb859cff218ecb9159/arcldr/source/main.c#L1091 */
+#  define MI_MEM_CONFIG_32M_2        0x0004u /* FIXME: difference from 1? */
+#  define MI_MEM_CONFIG_64M          0x0005u
+#  define MI_MEM_CONFIG_24M_2        0x0006u
+#  define MI_MEM_CONFIG_48M_2        0x0007u
 
 /* Hollywood Registers */
 #define HW_IPC_PPCMSG        _HOLLYWOOD_REG(0x00)
@@ -227,8 +232,13 @@
 #define HW_MEM_PROT_DDR      _HOLLYWOOD_MC_REG(0xa)
 #define HW_MEM_PROT_DDR_BASE _HOLLYWOOD_MC_REG(0xc)
 #define HW_MEM_PROT_DDR_END  _HOLLYWOOD_MC_REG(0xe)
+#define HW_MEM_COLSEL        _HOLLYWOOD_MC_REG(0x10)
+#define HW_MEM_ROWSEL        _HOLLYWOOD_MC_REG(0x12)
+#define HW_MEM_BANKSEL       _HOLLYWOOD_MC_REG(0x14)
 #define HW_MEM_RANKSEL       _HOLLYWOOD_MC_REG(0x16)
+#define HW_MEM_COLMSK        _HOLLYWOOD_MC_REG(0x18)
 #define HW_MEM_ROWMSK        _HOLLYWOOD_MC_REG(0x1a)
+#define HW_MEM_BANKMSK       _HOLLYWOOD_MC_REG(0x1c)
 
 
 /* Latte Registers */
@@ -257,6 +267,7 @@
 #define LT_EFUSEPROT   _LATTE_REG(0x110)
 #define LT_CHIPREVID   _LATTE_REG(0x1a0)
 #define LT_PIMCOMPAT   _LATTE_REG(0x1b0)
+#  define LT_PIMCOMPAT_PPC_COMPAT BIT(5)
 #define LT_RESETS      _LATTE_REG(0x1e0)
 
 #endif /* _SOC_H */
