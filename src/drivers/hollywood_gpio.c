@@ -24,8 +24,8 @@ static const u32 gpioIrqMask = GPIO_POWER | GPIO_EJECT_BTN | GPIO_SLOT_IN;
 static const u32 gpioButtonMask = GPIO_POWER | GPIO_EJECT_BTN;
 
 static void gpioIRQHandler(enum irqDev dev) {
-	u32 in, mask, set, clearred, setLog, clearredLog;
-	u8 i, numSet, numClearred, setIdx[32], clearredIdx[32];
+	u32 in, mask, set, cleared, setLog, clearedLog;
+	u8 i, numSet, numCleared, setIdx[32], clearedIdx[32];
 	inputEvent_t ev;
 	bool irqs;
 	(void)dev;
@@ -35,8 +35,8 @@ static void gpioIRQHandler(enum irqDev dev) {
 	HW_GPIOB_INTLVL = ~in;
 
 	set = in & ~prevIn;
-	clearred = prevIn & ~in;
-	numSet = numClearred = 0;
+	cleared = prevIn & ~in;
+	numSet = numCleared = 0;
 	ev = 0;
 
 	if (H_ConsoleType == CONSOLE_TYPE_WII) {
@@ -46,17 +46,17 @@ static void gpioIRQHandler(enum irqDev dev) {
 			ev |= INPUT_EV_SELECT;
 		if (set & GPIO_SLOT_IN)
 			log_puts("Disc inserted");
-		else if (clearred & GPIO_SLOT_IN)
+		else if (cleared & GPIO_SLOT_IN)
 			log_puts("Disc removed");
 	}
 
 	setLog = set & ~gpioButtonMask;
-	clearredLog = clearred & ~gpioButtonMask;
-	if (setLog || clearredLog) {
+	clearedLog = cleared & ~gpioButtonMask;
+	if (setLog || clearedLog) {
 		for (i = 0; i < 32; i++) {
 			mask = 1u << i;
 			if (setLog & mask)      setIdx[numSet++] = i;
-			if (clearredLog & mask) clearredIdx[numClearred++] = i;
+			if (clearedLog & mask) clearedIdx[numCleared++] = i;
 		}
 
 		/* ensure that this looks right */
@@ -67,10 +67,10 @@ static void gpioIRQHandler(enum irqDev dev) {
 				_log_printf(" %d", setIdx[i]);
 			_log_puts("");
 		}
-		if (numClearred) {
+		if (numCleared) {
 			log_printf("Now low:");
-			for (i = 0; i < numClearred; i++)
-				_log_printf(" %d", clearredIdx[i]);
+			for (i = 0; i < numCleared; i++)
+				_log_printf(" %d", clearedIdx[i]);
 			_log_puts("");
 		}
 		IRQ_Restore(irqs);
