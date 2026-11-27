@@ -106,7 +106,7 @@
 static inline bool addrIsValidCached(void *_addr) {
 	uintptr_t addr = (uintptr_t)_addr;
 
-	switch (H_ConsoleType) {
+	switch (H_ConsoleInfo.hwCfg) {
 	case CONSOLE_TYPE_GAMECUBE: {
 		return (addr >= MEM1_CACHED_BASE && addr < (MEM1_CACHED_BASE + H_MEM1Size));
 	}
@@ -125,7 +125,7 @@ static inline bool addrIsValidCached(void *_addr) {
 static inline bool addrIsValidUncached(void *_addr) {
 	uintptr_t addr = (uintptr_t)_addr;
 
-	switch (H_ConsoleType) {
+	switch (H_ConsoleInfo.hwCfg) {
 	case CONSOLE_TYPE_GAMECUBE: {
 		return (addr >= MEM1_UNCACHED_BASE && addr < (MEM1_UNCACHED_BASE + H_MEM1Size));
 	}
@@ -145,7 +145,7 @@ static inline bool addrIsValidUncached(void *_addr) {
 static inline bool addrIsValidPhys(void *_addr) {
 	uintptr_t addr = (uintptr_t)_addr;
 
-	switch (H_ConsoleType) {
+	switch (H_ConsoleInfo.hwCfg) {
 	case CONSOLE_TYPE_GAMECUBE: {
 		return addr < (MEM1_PHYS_BASE + H_MEM1Size);
 	}

@@ -1881,16 +1881,11 @@ static int addHC(const char *name, uint bus, uintptr_t base, enum hcdType type) 
 static void usbHCDInit(void) {
 	int ret = 0;
 
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) {
-		usbHCDDriver.state = DRIVER_STATE_NO_HARDWARE;
-		return;
-	}
-
 	numHCs = 0;
 	ret |= addHC("Hollywood EHCI0", 0, HOLLYWOOD_EHCI0_BASE, HCD_EHCI);
 	ret |= addHC("Hollywood OHCI0", 1, HOLLYWOOD_OHCI0_BASE, HCD_OHCI);
 	ret |= addHC("Hollywood OHCI1", 2, HOLLYWOOD_OHCI1_BASE, HCD_OHCI);
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		ret |= addHC("Latte EHCI1", 3, LATTE_EHCI1_BASE, HCD_EHCI);
 		ret |= addHC("Latte OHCI2", 4, LATTE_OHCI2_BASE, HCD_OHCI);
 		ret |= addHC("Latte EHCI2", 5, LATTE_EHCI2_BASE, HCD_EHCI);
@@ -1912,7 +1907,7 @@ static void usbHCDInit(void) {
 	IRQ_Unmask(IRQDEV_OHCI0);
 	IRQ_Unmask(IRQDEV_OHCI1);
 
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		IRQ_RegisterHandler(IRQDEV_EHCI1, hcdInterrupt);
 		IRQ_Unmask(IRQDEV_EHCI1);
 		IRQ_RegisterHandler(IRQDEV_OHCI2, hcdInterrupt);

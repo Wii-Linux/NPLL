@@ -377,7 +377,7 @@ static int sffsOpen(struct filesystem *fs, const char *path) {
 	while (*base == '/')
 		base++;
 
-	files[fd].raw = (H_ConsoleType == CONSOLE_TYPE_WII_U && !strcmp(base, "scfm.img"));
+	files[fd].raw = (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U && !strcmp(base, "scfm.img"));
 	files[fd].firstClust = entry->sub;
 	files[fd].size = entry->size;
 	files[fd].pos = 0;

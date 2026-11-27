@@ -88,10 +88,10 @@ static void tinyUGWriteStr(const char *str) {
 
 void H_TinyUGInit(void) {
 	/* not applicable on Wii U */
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U)
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U)
 		return;
 
-	switch (H_ConsoleType) {
+	switch (H_ConsoleInfo.hwCfg) {
 	case CONSOLE_TYPE_GAMECUBE: {
 		exi_regs = (vu32 *)FLIPPER_EXI_BASE;
 		break;

@@ -345,8 +345,8 @@ static int fixupMemory(void *fdt) {
 	u64 base, oldSize;
 	u32 size, boundary = 0;
 
-	if (H_ConsoleType == CONSOLE_TYPE_WII && H_WiiMEM2Top) {
-		boundary = (u32)(uintptr_t)virtToPhys(H_WiiMEM2Top);
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII && H_ConsoleInfo.wii.mem2Top) {
+		boundary = (u32)(uintptr_t)virtToPhys(H_ConsoleInfo.wii.mem2Top);
 		if (boundary < MEM2_PHYS_BASE || boundary >= MEM2_PHYS_BASE + MEM2_SIZE_WII)
 			return -FDT_ERR_BADVALUE;
 	}
@@ -370,9 +370,9 @@ static int fixupMemory(void *fdt) {
 		for (i = 0; i < len / (int)sizeof(*reg); i += cells) {
 			base = readCells(reg + i, ac);
 
-			if (base == MEM1_PHYS_BASE && H_GCNIsDevkit)
+			if (base == MEM1_PHYS_BASE && H_MEM1Size != MEM1_SIZE_GCN)
 				size = H_MEM1Size;
-			else if (base == MEM2_PHYS_BASE && H_ConsoleType == CONSOLE_TYPE_WII) {
+			else if (base == MEM2_PHYS_BASE && H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII) {
 				size = H_MEM2Size;
 				if (H_MEM2Size == MEM2_SIZE_WII) {
 					/* retain any smaller limit supplied by a retail DTB */
@@ -438,13 +438,14 @@ static int prependCompatible(void *fdt, int node, const char *compat) {
 static int fixupCompatibility(void *fdt) {
 	static const char vwiiCompat[] = "nintendo,vwii\0nintendo,wii";
 	int node = -1, ret;
+	bool vWii = H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII_U && H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII;
 
-	if (H_WiiIsvWii) {
+	if (vWii) {
 		ret = fdt_setprop(fdt, 0, "compatible", vwiiCompat, sizeof(vwiiCompat));
 		if (ret)
 			return ret;
 	}
-	if (!H_WiiIsvWii && H_ConsoleType != CONSOLE_TYPE_WII_U)
+	else
 		return 0;
 
 	/* match the SI binding */

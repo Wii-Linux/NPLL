@@ -28,7 +28,7 @@ static bool dolAddrRangeOk(u32 addr, u32 size) {
 	if (end < addr)
 		return false; /* overflow */
 
-	switch (H_ConsoleType) {
+	switch (H_ConsoleInfo.hwCfg) {
 	case CONSOLE_TYPE_GAMECUBE:
 		return ((addr & 0xf0000000u) == 0x80000000u) &&
 			(end - 0x80000000u) <= H_MEM1Size;

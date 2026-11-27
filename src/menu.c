@@ -670,9 +670,9 @@ void UI_Switch(struct menu *m) {
 
 	if (m->footer) {
 		if (m->footer == FOOTER_CONTROLS) {
-			if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) m->footer = FOOTER_CONTROLS_GCN;
-			else if (H_ConsoleType == CONSOLE_TYPE_WII) m->footer = FOOTER_CONTROLS_WII;
-			else if (H_ConsoleType == CONSOLE_TYPE_WII_U) m->footer = FOOTER_CONTROLS_WIIU;
+			if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE) m->footer = FOOTER_CONTROLS_GCN;
+			else if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII) m->footer = FOOTER_CONTROLS_WII;
+			else if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) m->footer = FOOTER_CONTROLS_WIIU;
 		}
 
 		s = m->footer;

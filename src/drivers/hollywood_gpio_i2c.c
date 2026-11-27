@@ -155,7 +155,7 @@ static void gpioI2CInit(void) {
 	int ret;
 
 	/* Native Wii U uses Latte's hardware I2C engine. */
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		gpioI2CDrv.state = DRIVER_STATE_NO_HARDWARE;
 		return;
 	}

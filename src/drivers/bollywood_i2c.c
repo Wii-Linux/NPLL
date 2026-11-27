@@ -193,7 +193,7 @@ static void i2cEngInit(void) {
 	 * complete, but its I2C pins do not appear to be wired to AVE-RVL.
 	 * All Wii models therefore use the GPIO controller.
 	 */
-	if (H_ConsoleType != CONSOLE_TYPE_WII_U) {
+	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U) {
 		i2cEngDrv.state = DRIVER_STATE_NO_HARDWARE;
 		return;
 	}
@@ -203,7 +203,7 @@ static void i2cEngInit(void) {
 		i2cEngDrv.state = DRIVER_STATE_FAULTED;
 		return;
 	}
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		/* The SMC uses its own clock-register layout and channel selector. */
 		initEngine(&i2cEng2, true);
 		if (I2C_RegisterController(&i2cEngController2)) {
@@ -219,7 +219,7 @@ static void i2cEngInit(void) {
 static void i2cEngCleanup(void) {
 	I2C_UnregisterController(&i2cEngController0);
 	i2cEng0.regs->ctrl &= ~(I2C_CTRL_ENABLE | I2C_CTRL_ACTIVE);
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		I2C_UnregisterController(&i2cEngController2);
 		i2cEng2.regs->ctrl &= ~(I2C_CTRL_ENABLE | I2C_CTRL_ACTIVE);
 	}

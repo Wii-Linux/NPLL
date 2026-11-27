@@ -237,7 +237,7 @@ static int diReset(void) {
 	uint attempts = 0;
 	int ret;
 
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE) {
 		PI_RESET = (PI_RESET & ~PI_RESET_DI) | 1;
 		udelay(12);
 		PI_RESET = PI_RESET | PI_RESET_DI | 1;
@@ -331,7 +331,7 @@ static int diDoCMDTimeout(u32 cmdbuf0, u32 cmdbuf1, u32 cmdbuf2, void *data, uin
 		return -EINTR;
 	}
 
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) {
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE) {
 		if (cmdbuf0 == DI_CMD_GCN_UNLOCK1A || cmdbuf0 == DI_CMD_GCN_UNLOCK2A)
 			regs->sr |= DI_GCN_SR_UNLOCK;
 		else if (data)
@@ -519,7 +519,7 @@ static int diReadRaw(void *dest, size_t len, u64 off) {
 	if ((off % DVD_BLOCK_SIZE) || (len % DVD_BLOCK_SIZE))
 		return -EINVAL;
 
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE || !usingWiiDVDRRead) {
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE || !usingWiiDVDRRead) {
 		if (off >> 2 > 0xffffffff)
 			return -EINVAL;
 		cmd = DI_CMD_READ_NORMAL;
@@ -554,7 +554,7 @@ static int diReadDiscSize(u64 *size) {
 	memset(&info, 0, sizeof(info));
 	ret = diDoCMDTimeout(DI_CMD_READ_PHYSINFO, 0, 0, &info, sizeof(info), DI_TIMEOUT_MEDIA_US);
 	if (ret) {
-		if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) {
+		if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE) {
 			*size = GCN_DISC_SIZE;
 			log_printf("Using fallback GameCube disc size: %llu bytes\r\n", *size);
 			return 0;
@@ -567,7 +567,7 @@ static int diReadDiscSize(u64 *size) {
 	first = npll_be32_to_cpu(info.firstDataPSN);
 	last = npll_be32_to_cpu(info.lastDataPSN);
 	if (last < first || (!usingWiiDVDRRead && !first && !last)) {
-		if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) {
+		if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE) {
 			*size = GCN_DISC_SIZE;
 			log_printf("Using fallback GameCube disc size: %llu bytes\r\n", *size);
 			return 0;
@@ -679,7 +679,7 @@ static enum diMediaState diClassifyProbe(int readIDRet, u32 status, const struct
 		return DI_MEDIA_ORIGINAL;
 	}
 
-	if (H_ConsoleType != CONSOLE_TYPE_GAMECUBE &&
+	if (H_ConsoleInfo.physConsole != CONSOLE_TYPE_GAMECUBE &&
 	    DI_STATUS_GET_ERR(status) == DI_ERROR_NORMAL_READ_ON_DVDR)
 		return DI_MEDIA_DVDR_REJECTED;
 
@@ -702,7 +702,7 @@ static int diProbeNewMedia(void) {
 	char statusStr[128];
 	int ret;
 
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) {
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE) {
 		ret = diUnlockGC();
 		if (ret)
 			return ret;
@@ -720,14 +720,14 @@ tryAgain:
 	log_printf("Drive status: %08x %s, read ID ret=%d, media=%d, gcnPatched=%d\r\n",
 		   status, statusStr, ret, media, patchedGCNMedia);
 
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE && patchedGCNMedia && media != DI_MEDIA_ORIGINAL) {
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE && patchedGCNMedia && media != DI_MEDIA_ORIGINAL) {
 		ret = diValidateMediaRead();
 		if (!ret)
 			return diRegisterMedia();
 		log_printf("Patched GCN media validation failed: %d\r\n", ret);
 	}
 
-	if (media == DI_MEDIA_DVDR_REJECTED && H_ConsoleType != CONSOLE_TYPE_GAMECUBE) {
+	if (media == DI_MEDIA_DVDR_REJECTED && H_ConsoleInfo.physConsole != CONSOLE_TYPE_GAMECUBE) {
 		log_puts("DVD-R style read commands required");
 		usingWiiDVDRRead = true;
 		ret = diValidateMediaRead();
@@ -941,7 +941,7 @@ static int diTryGCNPatchOnRejectedMedia(int readIDRet, u32 status) {
 	char statusStr[128];
 	int ret;
 
-	if (H_ConsoleType != CONSOLE_TYPE_GAMECUBE || patchedGCNMedia || !drivePatchPtr())
+	if (H_ConsoleInfo.physConsole != CONSOLE_TYPE_GAMECUBE || patchedGCNMedia || !drivePatchPtr())
 		return -EAGAIN;
 	if (!readIDRet || diStatusIsNoDisc(status))
 		return -EAGAIN;
@@ -998,7 +998,7 @@ static void diCoverPoller(void *dummy) {
 		patchedGCNMedia = false;
 	}
 	else if (!curState) {
-		if (H_ConsoleType != CONSOLE_TYPE_GAMECUBE) {
+		if (H_ConsoleInfo.physConsole != CONSOLE_TYPE_GAMECUBE) {
 			log_puts("Resetting DI after lid close");
 			diReset();
 			if (diWaitForStatus("lid close reset", &status))
@@ -1036,7 +1036,7 @@ static void diInit(void) {
 	int ret;
 	bool irqs;
 
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE)
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE)
 		regs = (volatile struct diRegs *)FLIPPER_DI_BASE;
 	else {
 		regs = (volatile struct diRegs *)HOLLYWOOD_DI_BASE;
@@ -1048,17 +1048,17 @@ static void diInit(void) {
 	diDrv.state = DRIVER_STATE_INITIALIZING;
 	diStopping = false;
 
-	/* GC drive dosen't respond to inquiry befor reset */
-	if (H_ConsoleType == CONSOLE_TYPE_WII) {
+	/* GC drive dosen't respond to inquiry before reset */
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII) {
 		irqs = IRQ_DisableSave();
 		regs->sr = DI_SR_INTS;
 		regs->cvr = DI_CVR_CVRINT;
 		ret = diDoCMDTimeout(DI_CMD_INQUIRY, 0, sizeof(resp), &resp, sizeof(resp), DI_TIMEOUT_PRESENCE_US);
 		if (ret) {
 			/* drive is dead, keep it in reset */
-			if (H_ConsoleType == CONSOLE_TYPE_WII)
+			if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII)
 				HW_RESETS &= ~RESETS_RSTB_DIRSTB;
-			else if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE)
+			else if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE)
 				PI_RESET = (PI_RESET & ~PI_RESET_DI) | 1;
 
 			diStopping = true;
@@ -1101,7 +1101,7 @@ static void diInit(void) {
 		return;
 
 	log_printf("Drive date: (MM/DD/YYYY) %02x/%02x/%04x\r\n", (resp.date & 0x0000ff00) >> 8, resp.date & 0x000000ff, (resp.date & 0xffff0000) >> 16);
-	if (H_ConsoleType != CONSOLE_TYPE_GAMECUBE)
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII)
 		log_printf("Drive type: %s\r\n", dateToRevWii(resp.date));
 	driveDate = resp.date;
 

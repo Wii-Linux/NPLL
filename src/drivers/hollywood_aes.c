@@ -82,7 +82,7 @@ static int aesOp(const char *func, const void *in, void *out, u32 *iv, u32 *key,
 	const u8 *cursorIn = in, *cursorOut = out;
 	bool irqs, first = true;
 
-	assert(H_ConsoleType != CONSOLE_TYPE_GAMECUBE);
+	assert(H_ConsoleInfo.hwCfg != CONSOLE_TYPE_GAMECUBE);
 
 	irqs = IRQ_DisableSave();
 

@@ -22,9 +22,9 @@ struct otp H_OTPContents;
 static void otpInit(void) {
 	uint maxBank, bank, off;
 	bool irqs = IRQ_DisableSave();
-	if (H_ConsoleType == CONSOLE_TYPE_WII)
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII)
 		maxBank = 1;
-	else if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	else if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		LT_EFUSEPROT = 0;
 		maxBank = 8;
 	}

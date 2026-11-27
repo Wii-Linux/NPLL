@@ -91,7 +91,8 @@ void udelay(u32 usec) {
 }
 
 void T_Init(void) {
-	ticksPerUsec = possibleTicksPerUsec[H_ConsoleType];
+	/* TODO: this doesn't hold up to weird configurations like a Wii in MIOS w/ full clocks */
+	ticksPerUsec = possibleTicksPerUsec[H_ConsoleInfo.hwCfg];
 	eventsEnabled = false;
 	mtdec(DEC_IDLE);
 }

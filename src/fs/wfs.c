@@ -791,7 +791,7 @@ static u32 wfsMLCDeviceSectors(u32 emmcSectors) {
 
 static bool wfsProbe(struct filesystem *fs, struct partition *part) {
 	(void)fs;
-	if (H_ConsoleType != CONSOLE_TYPE_WII_U || !part || part->bdev->blockSize != 512)
+	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U || !part || part->bdev->blockSize != 512)
 		return false;
 	/* A later standard-device probe must not disturb a live WFS mount. */
 	if (state.part)

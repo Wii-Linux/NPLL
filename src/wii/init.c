@@ -45,14 +45,6 @@
 #include "ios_es.h"
 #include "mini_ipc.h"
 
-enum wiiRev H_WiiRev = 0;
-bool H_WiiIsvWii = false;
-bool H_WiiIsDevkit = false;
-bool H_WiiIsIronic = false;
-int H_WiiBootIOS = -1;
-u64 H_WiiBootTitleID = 0;
-void *H_WiiMEM2Top = NULL;
-
 /* IOS9 is present from pre-launch sysmenu Wiis up to fully updated, even vWii */
 #define IOS_VALID_GUESS 9
 
@@ -159,7 +151,7 @@ static void armbootnow(void) {
 	iosVer = IOS_GetVersion();
 	titleID = TITLE_ID_IOS | (u8)iosVer;
 
-	H_WiiBootIOS = iosVer;
+	H_ConsoleInfo.wii.bootIOS = iosVer;
 	log_printf("IOS (%d) detected, trying to load MINI\r\n", iosVer);
 	if (iosVer <= 0) {
 		log_printf("IOS version in lowmem is bogus, guessing that IOS%d should exist\r\n", IOS_VALID_GUESS);
@@ -273,7 +265,7 @@ static __attribute__((noreturn)) void wiiShutdown(void) {
 	MINI_BOOT_MAGIC_PTR = 0;
 	MINI_READY_PTR = 0;
 
-	if (H_WiiIsvWii) {
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII_U) {
 		/*
 		 * vWii needs a completely different shutdown sequence where
 		 * we talk to the RTC.  linux-loader does this for us on
@@ -297,7 +289,7 @@ static __attribute__((noreturn)) void wiiReboot(void) {
 	MINI_BOOT_MAGIC_PTR = 0;
 	MINI_READY_PTR = 0;
 
-	if (H_WiiIsvWii) {
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII_U) {
 		/* see comment in wiiShutdown */
 		H_RTCWriteReg(RTC_CONTROL1, RTC_CONTROL1_4COUNT_EN | RTC_CONTROL1_SLEEP_EN | RTC_CONTROL1_DEVPWR_EN);
 		H_RTCWriteReg(RTC_OFFTMR, 0);
@@ -703,7 +695,7 @@ void H_WiiReloadIOS(u32 iosVer) {
 }
 
 static void __attribute__((noreturn)) wiiExitThread(void *data) {
-	int iosVer = H_WiiBootIOS;
+	int iosVer = H_ConsoleInfo.wii.bootIOS;
 	void (*stub)(void);
 
 	(void)data;
@@ -725,7 +717,7 @@ static void __attribute__((noreturn)) wiiExitThread(void *data) {
 }
 
 static void __attribute__((noreturn)) wiiExit(void) {
-	int iosVer = H_WiiBootIOS, ret;
+	int iosVer = H_ConsoleInfo.wii.bootIOS, ret;
 	static char msg[192];
 
 	if (iosVer <= 0)
@@ -993,7 +985,7 @@ void __attribute__((noreturn)) H_InitWii(void) {
 		case STATE_IOS_INIT: {
 			assert(!GET_SFLAG(SFLAG_CUR_MINI));
 
-			H_WiiBootIOS = IOS_GetVersion();
+			H_ConsoleInfo.wii.bootIOS = IOS_GetVersion();
 			IOS_Reset();
 			ES_Init();
 			SET_SFLAG(SFLAG_IOS_INIT, true);
@@ -1185,11 +1177,13 @@ out:
 
 	/* now check for Wii variants */
 	if ((LT_CHIPREVID & 0xffff0000) == 0xcafe0000) {
-		H_WiiIsvWii = true;
+		H_ConsoleInfo.physConsole = CONSOLE_TYPE_WII_U;
+		H_ConsoleInfo.soc = SOC_TYPE_LATTE;
+		H_ConsoleInfo.latteRev = LT_CHIPREVID;
 		log_puts("Detected Wii U vWii");
 	}
 	if (LT_CHIPREVID == 0x8badf00d) {
-		H_WiiIsIronic = true;
+		H_ConsoleInfo.emu = EMU_TYPE_IRONIC;
 		log_puts("Detected Ironic emulator");
 	}
 	/*
@@ -1197,20 +1191,20 @@ out:
 	 * normally indicates 128MiB MEM2 on real hardware, but here it does not
 	 * in fact mean this, and trying to use upper addresses will fail.
 	 */
-	else if (HW_MEM_RANKSEL == 1) {
-		H_WiiIsDevkit = true;
+	else if (HW_MEM_RANKSEL == 1 && H_ConsoleInfo.emu != EMU_TYPE_IRONIC) {
+		H_ConsoleInfo.wii.variant = WII_VARIANT_DEV_128M;
 		log_puts("Detected Nintendo Wii NDEV/RVT-H (128 MiB MEM2)");
 	}
 
 
 	/* memory controller registers are accessible now */
-	if (H_WiiIsvWii) {
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII_U) {
 		/* enable 256MiB MEM2 */
 		HW_MEM_ROWMSK = 0x3fff;
 		sync();
 		H_MEM2Size = MEM2_SIZE_VWII;
 	}
-	else if (H_WiiIsDevkit && !H_WiiIsIronic)
+	else if (H_ConsoleInfo.wii.variant == WII_VARIANT_DEV_128M && H_ConsoleInfo.emu != EMU_TYPE_IRONIC)
 		H_MEM2Size = MEM2_SIZE_NDEV;
 
 	MINI_BOOT_MAGIC_PTR = 0;

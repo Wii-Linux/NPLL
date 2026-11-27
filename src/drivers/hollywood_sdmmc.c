@@ -306,14 +306,14 @@ static void sdmmcInit(void) {
 	memset(sdmmcBdev, 0, sizeof(sdmmcBdev));
 	memset(sdmmcRegistered, 0, sizeof(sdmmcRegistered));
 
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U)
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U)
 		maxHC = 4;
 	else
 		maxHC = 2;
 
 	IRQ_RegisterHandler(IRQDEV_SDHCI0, sdmmcIRQ);
 	IRQ_RegisterHandler(IRQDEV_SDHCI1, sdmmcIRQ);
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		IRQ_RegisterHandler(IRQDEV_SDHCI2, sdmmcIRQ);
 		IRQ_RegisterHandler(IRQDEV_SDHCI3, sdmmcIRQ);
 	}
@@ -349,7 +349,7 @@ static void sdmmcCleanup(void) {
 	sdio_reset(&sdioDev[0]);
 	IRQ_Mask(IRQDEV_SDHCI1);
 	sdio_reset(&sdioDev[1]);
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		IRQ_Mask(IRQDEV_SDHCI2);
 		sdio_reset(&sdioDev[2]);
 		IRQ_Mask(IRQDEV_SDHCI3);

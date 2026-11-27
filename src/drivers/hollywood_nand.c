@@ -196,7 +196,7 @@ static struct blockDevice wiiuSLCCmptBdev = {
 };
 
 static void nandSetConfig(u32 bank, bool writeEnable) {
-	if (H_ConsoleType == CONSOLE_TYPE_WII)
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII)
 		return;
 
 	regs->ctrl = 0;
@@ -245,7 +245,7 @@ static int nandSendCommand(u32 command, u32 addrMask, u32 flags, u32 len) {
 		return -EIO;
 	}
 
-	if (H_ConsoleType == CONSOLE_TYPE_WII)
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII)
 		regs->ctrl = ~NAND_CTRL_EXEC;
 
 	regs->ctrl = 0;
@@ -409,7 +409,7 @@ static void nandInit(void) {
 	IRQ_Unmask(IRQDEV_NAND);
 	log_printf("NAND_CONFIG=%08x\r\n", regs->config);
 
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		if (nandResetWiiU())
 			goto failed;
 
@@ -456,7 +456,7 @@ static void nandCleanup(void) {
 	if (nandDrv.state != DRIVER_STATE_READY)
 		return;
 
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		B_Unregister(&wiiuSLCCmptBdev);
 		B_Unregister(&wiiuSLCBdev);
 		nandCleanupWiiU();

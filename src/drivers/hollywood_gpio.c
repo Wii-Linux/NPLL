@@ -39,15 +39,17 @@ static void gpioIRQHandler(enum irqDev dev) {
 	numSet = numCleared = 0;
 	ev = 0;
 
-	if (H_ConsoleType == CONSOLE_TYPE_WII) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII) {
 		if (set & GPIO_POWER)
 			ev |= INPUT_EV_DOWN;
-		if (set & GPIO_EJECT_BTN)
-			ev |= INPUT_EV_SELECT;
 		if (set & GPIO_SLOT_IN)
 			log_puts("Disc inserted");
 		else if (cleared & GPIO_SLOT_IN)
 			log_puts("Disc removed");
+	}
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII) {
+		if (set & GPIO_EJECT_BTN)
+			ev |= INPUT_EV_SELECT;
 	}
 
 	setLog = set & ~gpioButtonMask;
@@ -97,7 +99,7 @@ void H_GPIOReleaseForIOS(void) {
 
 static void gpioInit(void) {
 	u32 dir, out;
-	bool irqs;
+	bool irqs, vWii;
 #if 0
 	log_printf(
 "=== GPIO REGISTER DUMP ===\r\n\
@@ -113,7 +115,8 @@ HW_GPIO_OWNER, HW_GPIO_ENABLE, HW_GPIOB_DIR, HW_GPIOB_OUT,
 HW_GPIOB_IN, HW_GPIO_DIR, HW_GPIO_OUT, HW_GPIO_IN);
 #endif
 
-	if (H_WiiIsvWii) {
+	vWii = H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII_U && H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII;
+	if (vWii) {
 		origOwner = HW_GPIO_OWNER;
 		ownerSaved = true;
 		HW_GPIO_OWNER = origOwner | GPIO_VWII_PINS;
@@ -123,27 +126,27 @@ HW_GPIOB_IN, HW_GPIO_DIR, HW_GPIO_OUT, HW_GPIO_IN);
 		HW_GPIO_OWNER = 0xffffffff;
 
 	/* all enabled */
-	if (H_WiiIsvWii)
+	if (vWii)
 		HW_GPIO_ENABLE |= GPIO_VWII_PINS;
 	else
 		HW_GPIO_ENABLE = 0xffffffff;
 
 	/* set up outputs properly */
 	out = GPIO_DC_DC | GPIO_FAN | GPIO_SENSOR_BAR | GPIO_DI_SPIN;
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U || H_WiiIsvWii)
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII_U)
 		out |= GPIO_GAMEPAD_EN | GPIO_PADPD | GPIO_BLUETOOTHMODE;
 	HW_GPIOB_OUT = out;
 	/* the GPIO* registers drive every pin we don't own */
-	if (!H_WiiIsvWii)
+	if (!vWii)
 		HW_GPIO_OUT = out;
 
 	/* set proper directions */
 	dir = ~(GPIO_POWER | GPIO_EJECT_BTN | GPIO_SLOT_IN | GPIO_EEP_MISO | GPIO_AVE_SDA);
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U || H_WiiIsvWii)
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII_U)
 		dir |= GPIO_GAMEPAD_EN | GPIO_PADPD | GPIO_BLUETOOTHMODE;
 
 	HW_GPIOB_DIR = dir;
-	if (!H_WiiIsvWii)
+	if (!vWii)
 		HW_GPIO_DIR = dir;
 
 	/* register the current state of the inlog_puts */

@@ -193,7 +193,7 @@ static int sdgeckoProbeDevice(struct exi_device *dev) {
 		return 0;
 	if (sdgeckoProbeFailed[i])
 		return -1;
-	if (sdgeckoSlots[i].gamecube_only && H_ConsoleType != CONSOLE_TYPE_GAMECUBE)
+	if (sdgeckoSlots[i].gamecube_only && H_ConsoleInfo.physConsole != CONSOLE_TYPE_GAMECUBE)
 		return -1;
 
 	if (sdspiInit(dev->channel, dev->cs, dev->hotplug, &sdgeckoSDIO[i])) {

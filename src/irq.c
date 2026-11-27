@@ -67,15 +67,15 @@ static struct irqDevInfo irqDevInfo[IRQDEV_MAX] = {
 };
 
 static void getIrqDevInfo(enum irqDev dev, vu32 **reg, u32 *mask) {
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE) {
 		*reg = irqDevInfo[dev].flipperReg;
 		*mask = irqDevInfo[dev].flipperMask;
 	}
-	else if (H_ConsoleType == CONSOLE_TYPE_WII) {
+	else if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII) {
 		*reg = irqDevInfo[dev].hollywoodReg;
 		*mask = irqDevInfo[dev].hollywoodMask;
 	}
-	else if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	else if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		*reg = irqDevInfo[dev].latteReg;
 		*mask = irqDevInfo[dev].latteMask;
 	}
@@ -129,7 +129,7 @@ bool IRQ_DisableSave(void) {
 }
 
 void IRQ_Init(void) {
-	if (H_ConsoleType != CONSOLE_TYPE_WII_U) {
+	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U) {
 		/* mask all Flipper IRQs */
 		PI_INTMR = 0;
 
@@ -137,7 +137,7 @@ void IRQ_Init(void) {
 		PI_INTSR = PI_INTSR;
 	}
 
-	if (H_ConsoleType == CONSOLE_TYPE_WII) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII) {
 		/* unmask Hollywood IRQs in the Flipper PIC */
 		PI_INTMR |= PI_IRQDEV_HLWD;
 
@@ -146,7 +146,7 @@ void IRQ_Init(void) {
 		HW_PPCIRQFLAG = HW_PPCIRQFLAG;
 	}
 
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		/* mask and ack all Latte IRQs */
 		LT_PPC0INT1EN = 0;
 		LT_PPC0INT2EN = 0;
@@ -191,23 +191,23 @@ static void IRQ_DoHandle(enum irqDev dev) {
 void IRQ_Handle(void) {
 	u32 intsr = 0, ppcirqflag, ppc0intsts;
 
-	if (H_ConsoleType != CONSOLE_TYPE_WII_U)
+	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U)
 		intsr = PI_INTSR;
 
-	if (H_ConsoleType != CONSOLE_TYPE_WII_U && (intsr & PI_IRQDEV_SI)) {
+	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U && (intsr & PI_IRQDEV_SI)) {
 		IRQ_DoHandle(IRQDEV_SI);
 		PI_INTSR = PI_IRQDEV_SI;
 	}
 
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE && intsr & PI_IRQDEV_DI) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE && intsr & PI_IRQDEV_DI) {
 		IRQ_DoHandle(IRQDEV_DI);
 		PI_INTSR = PI_IRQDEV_DI;
 	}
-	if (H_ConsoleType == CONSOLE_TYPE_WII && intsr & PI_IRQDEV_RSW) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII && intsr & PI_IRQDEV_RSW) {
 		PI_INTSR = PI_IRQDEV_RSW;
 		IRQ_DoHandle(IRQDEV_RSW);
 	}
-	if (H_ConsoleType == CONSOLE_TYPE_WII && intsr & PI_IRQDEV_HLWD) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII && intsr & PI_IRQDEV_HLWD) {
 		ppcirqflag = HW_PPCIRQFLAG;
 		PI_INTSR = PI_IRQDEV_HLWD;
 		if (ppcirqflag & HW_IRQDEV_NAND_IF) {
@@ -256,7 +256,7 @@ void IRQ_Handle(void) {
 		}
 	}
 
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		intsr = LATTE_PI_INTSR;
 		if (intsr & PI_IRQDEV_SI) {
 			IRQ_DoHandle(IRQDEV_SI);
@@ -345,7 +345,7 @@ void IRQ_RegisterHandler(enum irqDev dev, irqHandler_t func) {
 
 void IRQ_Shutdown(void) {
 	/* mask and ack all IRQs */
-	switch (H_ConsoleType) {
+	switch (H_ConsoleInfo.hwCfg) {
 	case CONSOLE_TYPE_WII_U: {
 		LT_PPC0INT1EN = 0;
 		LT_PPC1INT1EN = 0;

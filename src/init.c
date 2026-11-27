@@ -23,7 +23,7 @@
 #include <npll/utils.h>
 #include <npll/usb.h>
 
-enum consoleType H_ConsoleType = CONSOLE_TYPE_GAMECUBE;
+struct consoleInfo H_ConsoleInfo = { };
 struct platOps *H_PlatOps = NULL;
 u32 H_MEM1Size = MEM1_SIZE_GCN;
 u32 H_MEM2Size = 0;
@@ -49,31 +49,37 @@ void __attribute__((noreturn)) init(void) {
 	 *    If not, it must be a Wii U in vWii mode.
 	 */
 	hw_version = HW_VERSION;
+	/* all SoCs have PI_CHIPID, so record it */
+	H_ConsoleInfo.flipperRev = PI_CHIPID;
+
 	switch (hw_version) {
 	/* TODO: more valid types known to exist, including one that's 0; should gather more info */
 	case HW_VERSION_PROD_HOLLYWOOD:
 	case HW_VERSION_PROD_BOLLYWOOD: {
-		H_GCNRev = 0;
-		H_WiiRev = hw_version;
-		H_WiiURev = 0;
-		H_ConsoleType = CONSOLE_TYPE_WII;
+		H_ConsoleInfo.hwCfg = CONSOLE_TYPE_WII;
+		H_ConsoleInfo.physConsole = CONSOLE_TYPE_WII;
+		H_ConsoleInfo.soc = SOC_TYPE_HOLLYWOOD;
+		H_ConsoleInfo.hlwdRev = hw_version;
 		break;
 	}
 	default: {
-		H_GCNRev = PI_CHIPID;
-		H_WiiRev = 0;
-		H_WiiURev = 0;
-		H_ConsoleType = CONSOLE_TYPE_GAMECUBE;
+		H_ConsoleInfo.hwCfg = CONSOLE_TYPE_GAMECUBE;
+		H_ConsoleInfo.physConsole = CONSOLE_TYPE_GAMECUBE;
+		H_ConsoleInfo.soc = SOC_TYPE_FLIPPER;
 		break;
 	}
 	}
 
 	/* it's a GameCube, there is nothing else to determine */
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) {
-		H_GCNIsDevkit = MI_MEM_CONFIG == MI_MEM_CONFIG_48M;
-		H_MEM1Size = H_GCNIsDevkit ? MEM1_SIZE_TDEV : MEM1_SIZE_GCN;
-		_log_puts(H_GCNIsDevkit ? "Detected hardware: Nintendo GameCube (devkit)" :
-			"Detected hardware: Nintendo GameCube");
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE) {
+		M_ScrapeMIConfig();
+		H_ConsoleInfo.gcn.variant = H_MEM1Size == MEM1_SIZE_TDEV ?
+			GCN_VARIANT_DEV_48M : H_MEM1Size == MEM1_SIZE_GCN ?
+			GCN_VARIANT_RETAIL : GCN_VARIANT_UNKNOWN;
+
+		_log_puts((H_ConsoleInfo.gcn.variant == GCN_VARIANT_DEV_48M) ?
+			"Detected hardware: Nintendo GameCube (GDEV/GBOX/TDEV)" : H_ConsoleInfo.gcn.variant == GCN_VARIANT_RETAIL ?
+			"Detected hardware: Nintendo GameCube" : "Detected hardware: Nintendo GameCube (unknown)");
 		T_Init();
 		CPU_Init();
 		H_InitGameCube();
@@ -92,20 +98,29 @@ void __attribute__((noreturn)) init(void) {
 	if ((lt_chiprevid & 0xFFFF0000) != 0xCAFE0000) {
 		_log_puts("Detected hardware: Nintendo Wii");
 detectedWii:
+		M_ScrapeMIConfig();
+		/* Pessimistic guess; once we perms in AHBPROT we can extract it from the DDR controller */
 		H_MEM2Size = MEM2_SIZE_WII;
+		/* complete guess */
+		H_ConsoleInfo.wii.variant = WII_VARIANT_RETAIL;
 		T_Init();
 		CPU_Init();
 		H_InitWii();
 		__builtin_unreachable();
 	}
 
-	/* it's a Wii U */
-	/* check if LT_PIMCOMPAT is non-zero, if it is, we must be in native mode, else it's vWii */
-	if (LT_PIMCOMPAT) {
-		H_ConsoleType = CONSOLE_TYPE_WII_U;
+	/* it's a Wii U, check if we're in vWii compat mode */
+	/* if LT_PIMCOMPAT == 0, we probably don't have AHBPROT fully set yet; guess vWii */
+	if (LT_PIMCOMPAT && !(LT_PIMCOMPAT & LT_PIMCOMPAT_PPC_COMPAT)) {
+		H_ConsoleInfo.hwCfg = CONSOLE_TYPE_WII_U;
+		H_ConsoleInfo.physConsole = CONSOLE_TYPE_WII_U;
+		H_ConsoleInfo.soc = SOC_TYPE_LATTE;
 		H_MEM1Size = MEM1_SIZE_WIIU;
 		H_MEM2Size = MEM2_SIZE_WIIU;
-		H_WiiURev = lt_chiprevid;
+		H_ConsoleInfo.hlwdRev = hw_version;
+		H_ConsoleInfo.latteRev = lt_chiprevid;
+		/* complete guess */
+		H_ConsoleInfo.wiiu.variant = WII_U_VARIANT_RETAIL;
 		L_MoveToWiiUMEM2();
 		_log_puts("Detected hardware: Nintendo Wii U (native)");
 		T_Init();
@@ -115,7 +130,9 @@ detectedWii:
 	}
 	else {
 		_log_puts("Detected hardware: Nintendo Wii U (vWii)");
-		H_WiiIsvWii = 1;
+		H_ConsoleInfo.hwCfg = CONSOLE_TYPE_WII;
+		H_ConsoleInfo.physConsole = CONSOLE_TYPE_WII_U;
+		H_ConsoleInfo.soc = SOC_TYPE_LATTE;
 		goto detectedWii;
 	}
 	__builtin_unreachable();

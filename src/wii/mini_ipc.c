@@ -130,7 +130,7 @@ enum MINI_Err MINI_Init(void) {
 	if (ret != MINI_OK)
 		return ret;
 
-	H_WiiMEM2Top = infohdr->mem2_boundary;
+	H_ConsoleInfo.wii.mem2Top = infohdr->mem2_boundary;
 
 	return MINI_OK;
 }

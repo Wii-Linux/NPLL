@@ -76,7 +76,7 @@ static void ELF_InstallLinuxData(u32 entry, const void *initrd, u32 initrdSize, 
 	}
 
 	if (flags & ELF_LINUX_CMDLINE_LNXLDR) {
-		if (H_ConsoleType != CONSOLE_TYPE_WII_U) {
+		if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U) {
 			log_puts("linux_loader_cmdline requested outside Wii U");
 			return;
 		}
@@ -379,7 +379,7 @@ static int _elfLoadFile(int fd, const void *dtb, const void *initrd, u32 initrdS
 			ret = ELF_ERR_INVALID_EXEC;
 			goto fail;
 		}
-		if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
+		if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 			ret = wiiuDtbPlacement(dtb, linuxLoadEnd, &dtbMovePhys, &dtbMoveSize);
 			if (ret)
 				goto fail;
@@ -450,7 +450,7 @@ static int _elfLoadFile(int fd, const void *dtb, const void *initrd, u32 initrdS
 
 	/* close the file */
 	FS_Close(fd);
-	if (dtb && H_ConsoleType == CONSOLE_TYPE_WII_U) {
+	if (dtb && H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		void *newDtb = physToCached(dtbMovePhys);
 
 		/* placement was validated before the kernel overwrote anything */

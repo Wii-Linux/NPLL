@@ -1023,7 +1023,7 @@ static enum viMode viGuessEarlyMode(void) {
 		/* extract existing config */
 		dcrMode = regs->dcr & (VI_DCR_FMT | VI_DCR_NIN);
 		viClk = regs->viclk;
-		if (H_ConsoleType == CONSOLE_TYPE_WII) {
+		if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII) {
 			error = viAVEGetVideoFormat(&aveFmt);
 			if (error) {
 				log_printf("Can't get format from AVE for initial guess (%d)\r\n", error);
@@ -1041,7 +1041,7 @@ static enum viMode viGuessEarlyMode(void) {
 			else if (dcrMode == (VI_DCR_FMT_NTSC | VI_DCR_NIN) && aveFmt == AVE_VID_OUT_CFG_FMT_PAL && viClk == VI_VICLK_54MHZ)
 				return VI_MODE_640X480_PAL60_PROG;
 		}
-		else if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) {
+		else if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE) {
 			if (dcrMode == VI_DCR_FMT_NTSC && viClk == VI_VICLK_27MHZ)
 				return VI_MODE_640X480_NTSC_INT;
 			else if (dcrMode == (VI_DCR_FMT_NTSC | VI_DCR_NIN) && viClk == VI_VICLK_54MHZ)
@@ -1058,12 +1058,12 @@ static enum viMode viGuessEarlyMode(void) {
 	 * we're on a GameCube, we can check the IPL, which we already read during
 	 * EXI init.
 	 */
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE && H_GCNIPLRev) {
-		if (!memcmp(H_GCNIPLRev, "NTSC", 4))
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE && H_ConsoleInfo.gcn.iplRev) {
+		if (!memcmp(H_ConsoleInfo.gcn.iplRev, "NTSC", 4))
 			return VI_MODE_640X480_NTSC_INT;
-		else if (!memcmp(H_GCNIPLRev, "PAL ", 4))
+		else if (!memcmp(H_ConsoleInfo.gcn.iplRev, "PAL ", 4))
 			return VI_MODE_640X576_PAL50_INT;
-		else if (!memcmp(H_GCNIPLRev, "TDEV", 4))
+		else if (!memcmp(H_ConsoleInfo.gcn.iplRev, "TDEV", 4))
 			return VI_MODE_640X480_NTSC_INT;
 		/* TODO: handle MPAL */
 	}
@@ -1103,7 +1103,7 @@ static int viApplyMode(enum viMode desired) {
 
 	irqs = IRQ_DisableSave();
 	result = viInit(desired);
-	if (H_ConsoleType == CONSOLE_TYPE_WII) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII) {
 		error = viAVESetup(component);
 		if (error)
 			log_printf("AVE-RVL setup failed: %d\r\n", error);

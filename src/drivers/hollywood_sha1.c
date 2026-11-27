@@ -75,7 +75,7 @@ int H_SHA1Process(const void *in, u32 *out, size_t size) {
 	const u8 *cursor = in;
 	bool irqs;
 
-	assert(H_ConsoleType != CONSOLE_TYPE_GAMECUBE);
+	assert(H_ConsoleInfo.hwCfg != CONSOLE_TYPE_GAMECUBE);
 
 	irqs = IRQ_DisableSave();
 

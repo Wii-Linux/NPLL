@@ -49,38 +49,6 @@ struct menu UI_SysInfoMenu = {
 	.previous = NULL
 };
 
-static const char *pvrToName(u32 pvr) {
-	switch (pvr) {
-	/*
-	 * DDx.x labels originally calculated from Swiss, later
-	 * from https://github.com/RedBeesRGD/spout/blob/main/include/console_info.h
-	 *
-	 * Only Gekko DD2.4e and 4.0 ever seen in retail consoles.
-	 */
-	case 0x00083203: return "Gekko DD2.3a/2.3ei";
-	case 0x00083213: return "Gekko DD2.3/2.3b/2.3e";
-	case 0x00083204: return "Gekko DD2.4";
-	case 0x00083214: return "Gekko DD2.4e";
-	case 0x00083410: return "Gekko DD4.0";
-	/*
-	 * DD2.0 primarily seen in retail, one early French retail
-	 * console seen with a DD1.3.
-	 */
-	case 0x00087100: return "Broadway DD1.0";
-	case 0x00087110: return "Broadway DD1.01";
-	case 0x00087102: return "Broadway DD1.2";
-	case 0x00087112: return "Broadway DD1.2i";
-	case 0x00087103: return "Broadway DD1.3";
-	case 0x00087113: return "Broadway DD1.3i";
-	case 0x00087200: return "Broadway DD2.0";
-	/* Only DD2.1 seen in retail */
-	case 0x70010100: return "Espresso DD1.0";
-	case 0x70010200: return "Espresso DD2.0";
-	case 0x70010201: return "Espresso DD2.1";
-	default: return "Unknown";
-	}
-}
-
 static void sysinfoMenuInit(struct menu *m) {
 	char tmp[256];
 	char *name;
@@ -96,30 +64,76 @@ static void sysinfoMenuInit(struct menu *m) {
 	sysAppend(m->content, "NPLL Version: " VERSION "\r\n");
 
 	/* step 2: report console type */
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE)
-		sysAppend(m->content, H_GCNIsDevkit ? "Console Type: Nintendo GameCube (devkit)" :
-			"Console Type: Nintendo GameCube");
-	else if (H_ConsoleType == CONSOLE_TYPE_WII) {
-		if (H_WiiIsvWii)
-			sysAppend(m->content, "Console Type: Nintendo Wii U (vWii)");
-		else if (H_WiiIsDevkit)
-			sysAppend(m->content, "Console Type: Nintendo Wii (NDEV/RVT-H)");
-		else if (H_WiiIsIronic)
-			sysAppend(m->content, "Console Type: Ironic emulator (Wii)");
-		else
-			sysAppend(m->content, "Console Type: Nintendo Wii");
-	}
-	else if (H_ConsoleType == CONSOLE_TYPE_WII_U)
-		sysAppend(m->content, "Console Type: Nintendo Wii U (native)");
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE) {
+		strcpy(tmp, "Console Type: Nintendo GameCube");
 
+		if (H_ConsoleInfo.gcn.variant == GCN_VARIANT_RETAIL)
+			(void)0; /* no suffix for retail */
+		else if (H_ConsoleInfo.gcn.variant == GCN_VARIANT_DEV_48M)
+			strcat(tmp, " (GDEV/GBOX/TDEV)");
+		else if (H_ConsoleInfo.gcn.variant == GCN_VARIANT_UNKNOWN)
+			strcat(tmp, " (unknown variant)");
+		else
+			goto sysinfoBug;
+	}
+	else if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII) {
+		if (H_ConsoleInfo.emu == EMU_TYPE_NONE)
+			strcpy(tmp, "Console Type: Nintendo Wii");
+		else if (H_ConsoleInfo.emu == EMU_TYPE_IRONIC)
+			strcpy(tmp, "Console Type: Ironic emulator (Wii)");
+		else
+			goto sysinfoBug;
+
+		if (H_ConsoleInfo.wii.variant == WII_VARIANT_RETAIL)
+			(void)0; /* no suffix for retail */
+		else if (H_ConsoleInfo.wii.variant == WII_VARIANT_DEV_128M)
+			strcat(tmp, " (NDEV/RVT-H)");
+		else if (H_ConsoleInfo.wii.variant == WII_VARIANT_UNKNOWN)
+			strcat(tmp, " (unknown variant)");
+		else
+			goto sysinfoBug;
+
+		if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE)
+			strcat(tmp, " (GameCube BC mode)");
+		else if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII)
+			goto sysinfoBug; /* a Wii should not be anything other than GC/Wii; arguably this is a hardware detection bug */
+	}
+	else if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII_U) {
+		strcpy(tmp, "Console Type: Nintendo Wii U");
+
+		if (H_ConsoleInfo.wiiu.variant == WII_U_VARIANT_RETAIL)
+			(void)0; /* no suffix for retail */
+		else if (H_ConsoleInfo.wiiu.variant == WII_U_VARIANT_CAT_DEV)
+			strcat(tmp, " (CAT-DEV)");
+		/* TODO: other Wii U dev hw */
+		else if (H_ConsoleInfo.wiiu.variant == WII_U_VARIANT_UNKNOWN)
+			strcat(tmp, " (unknown variant)");
+		else
+			goto sysinfoBug;
+
+		/* I doubt someone will get into GC compat mode from MIOS in vWii on a Wii U, but it should theoretically be possible, and it'd be really funny if they did */
+		if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE)
+			strcat(tmp, " (GameCube BC mode)");
+		else if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII)
+			strcat(tmp, " (vWii)");
+		else if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U)
+			goto sysinfoBug; /* no other mode exists, one must have been added w/o updating sysinfo */
+	}
+	else {
+	sysinfoBug:
+		/* necessarily a sysinfo detection bug and not a hardware detection bug, as unknown hardware would have panicked during init */
+		sprintf(tmp, "Console Type: Unknown (phys=%d, hwCfg=%d, soc=%d, emu=%d); if you are reading this, it is a sysinfo detection bug, please report it!", H_ConsoleInfo.physConsole, H_ConsoleInfo.hwCfg, H_ConsoleInfo.soc, H_ConsoleInfo.emu);
+	}
+
+	sysAppend(m->content, tmp);
 	sysAppend(m->content, "\r\n");
 
 
 	/* step 3: report hardware revisions */
 
 	/* step 3a: report Flipper revision if GameCube */
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) {
-		switch (H_GCNRev) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE) {
+		switch (H_ConsoleInfo.flipperRev) {
 		case PI_CHIPID_REV_A: {
 			name = "A (?!)";
 			break;
@@ -141,33 +155,35 @@ static void sysinfoMenuInit(struct menu *m) {
 		if (name)
 			sprintf(tmp, "Flipper SoC Revision: %s", name);
 		else
-			sprintf(tmp, "Flipper SoC Revision: Unknown (%08x) (?!)", H_GCNRev);
+			sprintf(tmp, "Flipper SoC Revision: Unknown (%08x) (?!)", H_ConsoleInfo.flipperRev);
 
 		sysAppend(m->content, tmp);
 		sysAppend(m->content, "\r\n");
 	}
 
 	/* step 3b: report Hollywood revision if Wii/Wii U */
-	if (H_ConsoleType == CONSOLE_TYPE_WII || H_ConsoleType == CONSOLE_TYPE_WII_U) {
-		if (H_ConsoleType == CONSOLE_TYPE_WII)
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII || H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
+		if (H_ConsoleInfo.soc == SOC_TYPE_HOLLYWOOD)
 			name = "Hollywood SoC Revision";
-		if (H_ConsoleType == CONSOLE_TYPE_WII_U || H_WiiIsvWii)
+		else if (H_ConsoleInfo.soc == SOC_TYPE_LATTE)
 			name = "Hollywood SoC Revision (vWii Compat)";
+		else
+			name = "Hollywood SoC Revision (?)";
 
-		if (H_WiiRev == HW_VERSION_PROD_HOLLYWOOD)
+		if (H_ConsoleInfo.hlwdRev == HW_VERSION_PROD_HOLLYWOOD)
 			sprintf(tmp, "%s: 0x11 (Production Hollywood)", name);
-		else if (H_WiiRev == HW_VERSION_PROD_BOLLYWOOD)
+		else if (H_ConsoleInfo.hlwdRev == HW_VERSION_PROD_BOLLYWOOD)
 			sprintf(tmp, "%s: 0x21 (Production Bollywood)", name);
 		else
-			sprintf(tmp, "%s: 0x%02x (Unknown?!?!?!)", name, H_WiiRev);
+			sprintf(tmp, "%s: 0x%02x (Unknown?!?!?!)", name, H_ConsoleInfo.hlwdRev);
 
 		sysAppend(m->content, tmp);
 		sysAppend(m->content, "\r\n");
 	}
 
 	/* step 3c: report Latte revision if Wii U */
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
-		switch (H_WiiURev) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
+		switch (H_ConsoleInfo.latteRev) {
 		case LT_CHIPREVID_REV_LATTE_A11: {
 			name = "A11";
 			break;
@@ -205,32 +221,32 @@ static void sysinfoMenuInit(struct menu *m) {
 		if (name)
 			sprintf(tmp, "Latte SoC Revision: %s", name);
 		else
-			sprintf(tmp, "Latte SoC Revision: Unknown (%08x)", H_WiiURev);
+			sprintf(tmp, "Latte SoC Revision: Unknown (%08x)", H_ConsoleInfo.latteRev);
 
 		sysAppend(m->content, tmp);
 		sysAppend(m->content, "\r\n");
 	}
 
 	/* step 3d: report SMC revision if Wii U */
-	if (H_ConsoleType == CONSOLE_TYPE_WII_U) {
-		sprintf(tmp, "SMC Chip Revision: 0x%02x\r\nSMC Firmware Revision: 0x%02x", H_WiiUSMCChipRev, H_WiiUSMCFWRev);
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
+		sprintf(tmp, "SMC Chip Revision: 0x%02x\r\nSMC Firmware Revision: 0x%02x", H_ConsoleInfo.wiiu.smcChipRev, H_ConsoleInfo.wiiu.smcFWRev);
 		sysAppend(m->content, tmp);
 		sysAppend(m->content, "\r\n");
 	}
 
 	/* step 3e: report IPL revision if GameCube */
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) {
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE) {
 		sysAppend(m->content, "IPL revision: ");
-		sysAppend(m->content, H_GCNIPLRev ? H_GCNIPLRev : "(read failed)");
+		sysAppend(m->content, H_ConsoleInfo.gcn.iplRev ? H_ConsoleInfo.gcn.iplRev : "(read failed)");
 		sysAppend(m->content, "\r\n");
 	}
 
 	/* step 4: report boot method, if applicable */
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) /* TODO: Determine */
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE) /* TODO: Determine */
 		sysAppend(m->content, "Boot method: Unknown\r\n");
-	else if (H_ConsoleType == CONSOLE_TYPE_WII) {
-		if (H_WiiBootIOS > 0) {
-			sprintf(tmp, "Boot method: IOS %d", H_WiiBootIOS);
+	else if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII) {
+		if (H_ConsoleInfo.wii.bootIOS > 0) {
+			sprintf(tmp, "Boot method: IOS %d", H_ConsoleInfo.wii.bootIOS);
 			sysAppend(m->content, tmp);
 		}
 		else
@@ -238,25 +254,25 @@ static void sysinfoMenuInit(struct menu *m) {
 
 		sysAppend(m->content, "\r\n");
 	}
-	else if (H_ConsoleType == CONSOLE_TYPE_WII_U) /* TODO: Determine */
+	else if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) /* TODO: Determine */
 		sysAppend(m->content, "Boot method: linux-loader\r\n");
 
 	/* step 5: report video mode if GC/Wii */
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE || H_ConsoleType == CONSOLE_TYPE_WII) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE || H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII) {
 		sysAppend(m->content, "Video mode: ");
 		sysAppend(m->content, H_VIMode ? H_VIMode : "(not yet set)");
 		sysAppend(m->content, "\r\n");
 	}
 
 	/* step 6: report CPU PVR */
-	sprintf(tmp, "CPU PVR: 0x%08x (%s)\r\n", mfspr(PVR), pvrToName(mfspr(PVR)));
+	sprintf(tmp, "CPU PVR: 0x%08x (%s)\r\n", mfspr(PVR), H_ConsoleInfo.cpuName);
 	sysAppend(m->content, tmp);
 
 	/* step 7: memory */
 	M_PoolStats(POOL_MEM1, &total, &used, &freeBytes, &largestAlloc, &largestFree);
 	sprintf(tmp, "MEM1: %uK total/%uK used/%uK free/%uK max alloc/%uK max free range\r\n", total / 1024, used / 1024, freeBytes / 1024, largestAlloc / 1024, largestFree / 1024);
 	sysAppend(m->content, tmp);
-	if (H_ConsoleType != CONSOLE_TYPE_GAMECUBE) {
+	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_GAMECUBE) {
 		M_PoolStats(POOL_MEM2, &total, &used, &freeBytes, &largestAlloc, &largestFree);
 		sprintf(tmp, "MEM2: %uK total/%uK used/%uK free/%uK max alloc/%uK max free range\r\n", total / 1024, used / 1024, freeBytes / 1024, largestAlloc / 1024, largestFree / 1024);
 		sysAppend(m->content, tmp);

@@ -273,7 +273,7 @@ again:
 		}
 
 		/* allocate our scratch buffer in MEM2 if possible */
-		if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE)
+		if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE)
 			buf = M_PoolAlloc(POOL_MEM1, binSz, 4);
 		else
 			buf = M_PoolAlloc(POOL_MEM2, binSz, 4);

@@ -101,18 +101,20 @@ static int rtcEXIProbe(struct exi_device *dev) {
 	rtcDrv.state = DRIVER_STATE_READY;
 
 	/* revision / region */
-	if (H_RTCReadROM(ipl, sizeof(ipl), 0))
-		return 0;
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE) {
+		if (H_RTCReadROM(ipl, sizeof(ipl), 0))
+			return 0;
 
-	len = (uint)strnlen((char *)(ipl + 0x55), sizeof(ipl) - 0x55);
-	free(H_GCNIPLRev);
-	H_GCNIPLRev = malloc(len + 1);
-	if (!H_GCNIPLRev)
-		return 0;
-	memcpy(H_GCNIPLRev, ipl + 0x55, len);
-	H_GCNIPLRev[len] = '\0';
+		len = (uint)strnlen((char *)(ipl + 0x55), sizeof(ipl) - 0x55);
+		free(H_ConsoleInfo.gcn.iplRev);
+		H_ConsoleInfo.gcn.iplRev = malloc(len + 1);
+		if (!H_ConsoleInfo.gcn.iplRev)
+			return 0;
+		memcpy(H_ConsoleInfo.gcn.iplRev, ipl + 0x55, len);
+		H_ConsoleInfo.gcn.iplRev[len] = '\0';
+	}
 
-	if ((H_ConsoleType == CONSOLE_TYPE_WII && H_WiiIsvWii) || H_ConsoleType == CONSOLE_TYPE_WII_U)
+	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII_U)
 		H_RTCWriteReg(RTC_CONTROL1, H_RTCReadReg(RTC_CONTROL1) | RTC_CONTROL1_4COUNT_EN);
 
 	return 0;

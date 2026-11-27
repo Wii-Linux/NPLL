@@ -919,7 +919,7 @@ static bool pairingKnown(const u8 *address) {
 	uint count, i;
 	u8 hciAddress[6];
 
-	if (H_ConsoleType != CONSOLE_TYPE_WII)
+	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII)
 		return true; /* no idea where the pairing list is on Wii U */
 
 	pairings = WM_GetPairings(&count);
@@ -936,7 +936,7 @@ static void tryStoredRemote(void) {
 	u8 params[13], address[6];
 	uint count, checked;
 
-	if (H_ConsoleType != CONSOLE_TYPE_WII || adapter.pagePending ||
+	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII || adapter.pagePending ||
 	    adapter.pendingOpcode || T_HasElapsed(adapter.readyAt, BT_CONNECT_WINDOW_US) ||
 	    !T_HasElapsed(adapter.lastConnectPoll, BT_CONNECT_POLL_US))
 		return;

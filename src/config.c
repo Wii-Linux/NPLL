@@ -383,7 +383,7 @@ static int gumbootProbe(struct menuEntry **entriesOut, int *timeoutOut, uint *de
  */
 
 static const char *curPlatformName(void) {
-	switch (H_ConsoleType) {
+	switch (H_ConsoleInfo.hwCfg) {
 	case CONSOLE_TYPE_GAMECUBE: return "gamecube";
 	case CONSOLE_TYPE_WII:      return "wii";
 	case CONSOLE_TYPE_WII_U:    return "wiiu";
@@ -610,11 +610,11 @@ static bool validateNPLLEntry(struct npllEntry *e) {
 	}
 
 	/* modifier-platform restrictions */
-	if ((e->mods & NPLL_MOD_IOS) && H_ConsoleType != CONSOLE_TYPE_WII && e->type != NPLL_TYPE_CHANNEL) {
+	if ((e->mods & NPLL_MOD_IOS) && H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII && e->type != NPLL_TYPE_CHANNEL) {
 		log_printf("warn: entry '%s' uses 'ios' modifier outside Wii; dropping\r\n", e->id);
 		return false;
 	}
-	if ((e->mods & NPLL_MOD_MINI_SD) && H_ConsoleType != CONSOLE_TYPE_WII) {
+	if ((e->mods & NPLL_MOD_MINI_SD) && H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII) {
 		log_printf("warn: entry '%s' uses 'minisd' modifier outside Wii; dropping\r\n", e->id);
 		return false;
 	}
@@ -895,9 +895,9 @@ static const char *resolveMediumAlias(const char *medium, size_t medLen) {
 
 	/* `nand` is special: maps to a different bdev per console */
 	if (medLen == 4 && !memcmp(medium, "nand", 4)) {
-		if (H_ConsoleType == CONSOLE_TYPE_WII)
+		if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII)
 			return "nand0";
-		if (H_ConsoleType == CONSOLE_TYPE_WII_U)
+		if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U)
 			return "nand1";
 		return NULL;
 	}
@@ -909,7 +909,7 @@ static const char *resolveMediumAlias(const char *medium, size_t medLen) {
 			continue;
 		if (memcmp(a->alias, medium, medLen) != 0)
 			continue;
-		if (!(a->consoleMask & BIT(H_ConsoleType)))
+		if (!(a->consoleMask & BIT(H_ConsoleInfo.hwCfg)))
 			continue;
 		return a->target;
 	}
@@ -1256,15 +1256,15 @@ static void preEntryHook(void) {
 static void installPreEntryHook(struct npllEntry *ne) {
 	preEntryIOSVer = 0;
 	preEntryMINISD = false;
-	H_PreEntryMEM1 = H_ConsoleType == CONSOLE_TYPE_WII &&
+	H_PreEntryMEM1 = H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII &&
 	                 (ne->type == NPLL_TYPE_GENERIC || ne->type == NPLL_TYPE_GENERIC_DOL) &&
 	                 (ne->mods & NPLL_MOD_IOS) && ne->ios;
 	preEntryDisableVI = (ne->type == NPLL_TYPE_GENERIC || ne->type == NPLL_TYPE_GENERIC_DOL) &&
-	                    (H_ConsoleType == CONSOLE_TYPE_GAMECUBE || H_ConsoleType == CONSOLE_TYPE_WII);
+	                    (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE || H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII);
 	preEntryLibogcMem = preEntryDisableVI;
 	H_PreEntryHook = preEntryDisableVI ? preEntryHook : NULL;
 
-	if (H_ConsoleType != CONSOLE_TYPE_WII)
+	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII)
 		return;
 
 	if (ne->mods & NPLL_MOD_IOS)
@@ -1347,7 +1347,7 @@ static void npllBootLinux(struct npllEntry *ne) {
 		 * The linux-wiiu bootwrapper only maps the first 256 MiB of
 		 * MEM2.  The initrd must be accessible to it.
 		 */
-		if (!files.dtb && H_ConsoleType == CONSOLE_TYPE_WII_U &&
+		if (!files.dtb && H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U &&
 		    (ne->mods & NPLL_MOD_LINUX_LDR_CMDLINE)) {
 			reserved[reservedCount++] = (struct memRange) {
 				.start = MEM2_PHYS_BASE + 0x10000000u,
@@ -1439,7 +1439,7 @@ static void npllBootChannel(struct npllEntry *ne) {
 	u32 ios = 0;
 	int ret;
 
-	if (H_ConsoleType != CONSOLE_TYPE_WII) {
+	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII) {
 		log_puts("npllBootChannel: channel boot is Wii-only");
 		return;
 	}
@@ -1551,7 +1551,7 @@ static int npllProbe(struct menuEntry **entriesOut, int *timeoutOut, uint *defau
 		return -1;
 	}
 
-	if (!(globalsSet & CONFIG_GLOBAL_VI_MODE) && ctx.hasVIMode && (H_ConsoleType == CONSOLE_TYPE_GAMECUBE || H_ConsoleType == CONSOLE_TYPE_WII)) {
+	if (!(globalsSet & CONFIG_GLOBAL_VI_MODE) && ctx.hasVIMode && (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE || H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII)) {
 		*globalsOut |= CONFIG_GLOBAL_VI_MODE;
 		ret = H_VISetModeTier(VI_MODE_CHOICE_CONF, ctx.viMode);
 		if (ret)

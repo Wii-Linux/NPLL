@@ -268,7 +268,7 @@ static enum si_comerr_res siHandleCOMERR(uint ch) {
 	if (regs->comcsr & SI_COMCSR_COMERR) {
 		sr = regs->sr;
 		/* Latte always reports collision, even when there was none; ignore it */
-		if (H_ConsoleType == CONSOLE_TYPE_WII_U || H_WiiIsvWii)
+		if (H_ConsoleInfo.soc == SOC_TYPE_LATTE)
 			sr &= ~SI_SR_COLL(ch);
 
 		/*
@@ -839,7 +839,7 @@ static void siInit(void) {
 	int i;
 
 	/* figure out where the SI regs are actually at on this hardware */
-	switch (H_ConsoleType) {
+	switch (H_ConsoleInfo.hwCfg) {
 	case CONSOLE_TYPE_GAMECUBE: {
 		regs = (struct si_regs *)FLIPPER_SI_BASE;
 		break;

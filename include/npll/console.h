@@ -66,20 +66,110 @@ struct platOps {
 	void (*ejectDisc)(void);
 };
 
-extern enum consoleType H_ConsoleType;
-extern enum gcnRev H_GCNRev;
-extern char *H_GCNIPLRev;
-extern bool H_GCNIsDevkit;
-extern bool H_WiiIsDevkit; /* NDEV/RVT-H */
-extern bool H_WiiIsvWii;
-extern bool H_WiiIsIronic;
+enum socType {
+	SOC_TYPE_FLIPPER,
+	/* Detect Bollywood by rev */
+	SOC_TYPE_HOLLYWOOD,
+	SOC_TYPE_LATTE
+};
+
+enum emulatorType {
+	/* real hardware as far as we can tell */
+	EMU_TYPE_NONE,
+	/* Dolphin is not supported, it lacks a lot of hardware that NPLL requires */
+	/* the only currently supported emulator */
+	EMU_TYPE_IRONIC
+	/* other emulators may work but are not tested and not detected */
+};
+
+enum gcnVariant {
+	GCN_VARIANT_UNKNOWN,
+	/* DOL-001, DOL-101 */
+	GCN_VARIANT_RETAIL,
+	/* GDEV, GBOX, TDEV */
+	GCN_VARIANT_DEV_48M,
+};
+
+enum wiiVariant {
+	WII_VARIANT_UNKNOWN,
+	/* RVL-001/Standard, RVL-101/Family Edition, RVL-201/Wii mini, RVT-R */
+	WII_VARIANT_RETAIL,
+	/* NDEV, RVT-H */
+	WII_VARIANT_DEV_128M
+};
+
+enum wiiuVariant {
+	WII_U_VARIANT_UNKNOWN,
+	/* WUP-001/8GB, WUP-101/32GB */
+	WII_U_VARIANT_RETAIL,
+	/* CAT-DEV */
+	WII_U_VARIANT_CAT_DEV
+};
+
+enum cpuType {
+	CPU_TYPE_GEKKO,
+	CPU_TYPE_BROADWAY,
+	CPU_TYPE_ESPRESSO
+};
+
+struct consoleInfo {
+	/*
+	 * What physical console (or if under emulation, emulated physical console) do we have?
+	 * GameCube: GameCube
+	 * Wii: Wii
+	 * Wii U: Wii U
+	 *
+	 * Wii in BC: Wii
+	 * Wii U in vWii: Wii U
+	 */
+	enum consoleType physConsole;
+
+	/* What physical SoC are we using? */
+	enum socType soc;
+
+	/*
+	 * What is this console configured to function as?
+	 * GameCube: GameCube
+	 * Wii: Wii
+	 * Wii U: Wii U
+	 *
+	 * Wii in BC: GameCube
+	 * Wii U in vWii: Wii
+	 */
+	enum consoleType hwCfg;
+
+	/* What emulator are we running under? */
+	enum emulatorType emu;
+
+	/* Revisions */
+	enum gcnRev flipperRev;
+	enum wiiRev hlwdRev;
+	enum wiiuRev latteRev;
+
+	/* what general type of CPU is this? */
+	enum cpuType cpu;
+	/* CPU name, determined by PVR */
+	const char *cpuName;
+
+	/* FIXME: would like to make these a union so they're not wasting memory but vWii makes this annoying */
+	struct {
+		enum gcnVariant variant;
+		char *iplRev;
+	} gcn;
+	struct {
+		enum wiiVariant variant;
+		int bootIOS;
+		u64 bootTitleID;
+		void *mem2Top;
+	} wii;
+	struct {
+		enum wiiuVariant variant;
+		u8 smcFWRev, smcChipRev;
+	} wiiu;
+};
+
+extern struct consoleInfo H_ConsoleInfo;
 extern u32 H_MEM1Size, H_MEM2Size; /* accessible RAM in bytes, before reservations */
-extern enum wiiRev H_WiiRev;
-extern int H_WiiBootIOS;
-extern u64 H_WiiBootTitleID;
-extern void *H_WiiMEM2Top;
-extern enum wiiuRev H_WiiURev;
-extern u8 H_WiiUSMCFWRev, H_WiiUSMCChipRev;
 extern struct platOps *H_PlatOps;
 extern void H_PrepareForExecEntry(void);
 

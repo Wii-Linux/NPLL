@@ -27,6 +27,7 @@
  */
 
 
+#include "npll/soc.h"
 #define MODULE "allocator"
 
 /* MEM1 and MEM2 */
@@ -290,7 +291,7 @@ void *__attribute__((malloc, returns_nonnull, assume_aligned(32))) M_PoolAlloc(e
 	case POOL_MEM2:
 		return _poolAlloc(&pools[pool], size, align); /* will be NULL if POOL_MEM2 on GCN */
 	case POOL_ANY: {
-		if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE)
+		if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE)
 			return _poolAlloc(&pools[POOL_MEM1], size, align); /* nowhere else for it to go... */
 
 		/* pick whichever pool has more free */
@@ -342,7 +343,7 @@ void *__attribute__((malloc, assume_aligned(32))) M_PoolAllocAvoid(
 	}
 	if (pool != POOL_ANY)
 		panic("M_PoolAllocAvoid: invalid pool");
-	if (H_ConsoleType == CONSOLE_TYPE_GAMECUBE) {
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE) {
 		mem1 = _poolAllocAvoid(&pools[POOL_MEM1], size, align, avoid, avoidCount, true);
 		return mem1;
 	}
@@ -466,7 +467,7 @@ void M_Init(void) {
 	u32 boundary;
 
 	TRACE();
-	switch (H_ConsoleType) {
+	switch (H_ConsoleInfo.hwCfg) {
 	case CONSOLE_TYPE_GAMECUBE: {
 		/* MEM1 below our binary */
 		pools[0].top = &__reloc_dest_start;
@@ -485,8 +486,8 @@ void M_Init(void) {
 		memcpy(pools[0].magic, POOL_HDR_MAGIC, POOL_HDR_MAGIC_SIZE);
 
 		/* MEM2 */
-		if (H_WiiMEM2Top && H_MEM2Size == MEM2_SIZE_WII)
-			pools[1].top = physToCached(H_WiiMEM2Top);
+		if (H_ConsoleInfo.wii.mem2Top && H_MEM2Size == MEM2_SIZE_WII)
+			pools[1].top = physToCached(H_ConsoleInfo.wii.mem2Top);
 		else
 			pools[1].top = (void *)(MEM2_CACHED_BASE + H_MEM2Size);
 		pools[1].bottom = (void *)MEM2_CACHED_BASE;
@@ -495,8 +496,8 @@ void M_Init(void) {
 		memcpy(pools[1].magic, POOL_HDR_MAGIC, POOL_HDR_MAGIC_SIZE);
 
 		/* MINI remains below 64 MiB even when extra RAM is available */
-		if (H_WiiMEM2Top && H_MEM2Size > MEM2_SIZE_WII) {
-			boundary = (u32)(uintptr_t)virtToPhys(H_WiiMEM2Top);
+		if (H_ConsoleInfo.wii.mem2Top && H_MEM2Size > MEM2_SIZE_WII) {
+			boundary = (u32)(uintptr_t)virtToPhys(H_ConsoleInfo.wii.mem2Top);
 			if (boundary < MEM2_PHYS_BASE || boundary >= MEM2_PHYS_BASE + MEM2_SIZE_WII)
 				panic("Invalid MINI MEM2 boundary");
 
@@ -536,4 +537,31 @@ void M_Init(void) {
 		log_printf("Memory pool 1: \"%s\", 0x%08x down to 0x%08x\r\n", pools[1].name, (u32)(uintptr_t)pools[1].top, (u32)(uintptr_t)pools[1].bottom);
 
 	return;
+}
+
+void M_ScrapeMIConfig(void) {
+	switch (MI_MEM_CONFIG & 7u) {
+	case MI_MEM_CONFIG_16M: {
+		H_MEM1Size = 16 * 1024 * 1024;
+		break;
+	}
+	case MI_MEM_CONFIG_24M:
+	case MI_MEM_CONFIG_24M_2: {
+		H_MEM1Size = 24 * 1024 * 1024;
+		break;
+	}
+	case MI_MEM_CONFIG_32M:
+	case MI_MEM_CONFIG_32M_2: {
+		H_MEM1Size = 32 * 1024 * 1024;
+		break;
+	}
+	case MI_MEM_CONFIG_48M:
+	case MI_MEM_CONFIG_48M_2: {
+		H_MEM1Size = 48 * 1024 * 1024;
+		break;
+	}
+	case MI_MEM_CONFIG_64M:
+		H_MEM1Size = 64 * 1024 * 1024;
+		break;
+	}
 }

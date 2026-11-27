@@ -44,7 +44,7 @@ int ES_Init(void) {
 		#endif
 
 		/* make sure the path we're going to use with ABN works */
-		iosVer = (u64)H_WiiBootIOS | TITLE_ID_IOS;
+		iosVer = (u64)H_ConsoleInfo.wii.bootIOS | TITLE_ID_IOS;
 		ret = ES_GetTikViewsCount(iosVer, &num_tikviews);
 		log_printf("ES_GetTikViewsCount ret=%d, num=%u\r\n", ret, num_tikviews);
 		if (ret != 0)
@@ -55,7 +55,7 @@ int ES_Init(void) {
 			goto failed;
 
 		/* success! */
-		H_WiiBootTitleID = titleID;
+		H_ConsoleInfo.wii.bootTitleID = titleID;
 		success = true;
 		break;
 

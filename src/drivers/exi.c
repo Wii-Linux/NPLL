@@ -139,7 +139,7 @@ static bool exiValidSlot(uint channel, uint cs) {
 	if (channel == 1)
 		return cs == 0;
 	if (channel == 2)
-		return cs == 0 && H_ConsoleType == CONSOLE_TYPE_GAMECUBE;
+		return cs == 0 && H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE;
 
 	return false;
 }
@@ -770,7 +770,7 @@ void H_EXIUnregisterDriver(struct exi_device_driver *drv) {
 static void exiInit(void) {
 	uint i;
 
-	switch (H_ConsoleType) {
+	switch (H_ConsoleInfo.hwCfg) {
 	case CONSOLE_TYPE_GAMECUBE: {
 		regs = (struct exi_regs *)FLIPPER_EXI_BASE;
 		break;

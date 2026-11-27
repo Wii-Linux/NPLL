@@ -22,6 +22,7 @@ struct memRange {
 };
 
 extern void M_Init(void);
+extern void M_ScrapeMIConfig(void);
 
 /*
  * Permanently exclude a physical memory range from all pool allocations. Must

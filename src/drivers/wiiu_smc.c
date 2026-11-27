@@ -4,6 +4,7 @@
  * Copyright (C) 2026 Techflash
  */
 
+#include "npll/console.h"
 #define MODULE "SMC"
 
 #include <errno.h>
@@ -21,7 +22,6 @@ static REGISTER_DRIVER(smcDrv);
 
 static u8 previousEvents;
 static bool pollErrorLogged;
-u8 H_WiiUSMCFWRev = 0, H_WiiUSMCChipRev = 0;
 
 int H_WiiUSMCReadRegister(u8 reg, u8 *value) {
 	struct i2cMsg msgs[2] = {
@@ -88,13 +88,13 @@ static void smcInit(void) {
 	u8 oddFlag, events;
 	int ret;
 
-	ret = H_WiiUSMCReadRegister(SMC_REG_PROGRAM_REV, &H_WiiUSMCFWRev);
+	ret = H_WiiUSMCReadRegister(SMC_REG_PROGRAM_REV, &H_ConsoleInfo.wiiu.smcFWRev);
 	if (ret) {
 		log_printf("SMC probe failed: %d\r\n", ret);
 		smcDrv.state = DRIVER_STATE_FAULTED;
 		return;
 	}
-	ret = H_WiiUSMCReadRegister(SMC_REG_CHIP_REV, &H_WiiUSMCChipRev);
+	ret = H_WiiUSMCReadRegister(SMC_REG_CHIP_REV, &H_ConsoleInfo.wiiu.smcChipRev);
 	if (ret) {
 		log_printf("SMC chip revision read failed: %d\r\n", ret);
 		smcDrv.state = DRIVER_STATE_FAULTED;
@@ -114,7 +114,7 @@ static void smcInit(void) {
 	}
 
 	log_printf("SMC detected: program rev=%02x, chip rev=%02x, ODD=%02x, events=%02x\r\n",
-		H_WiiUSMCFWRev, H_WiiUSMCChipRev, oddFlag, events);
+		H_ConsoleInfo.wiiu.smcFWRev, H_ConsoleInfo.wiiu.smcChipRev, oddFlag, events);
 
 	previousEvents = events;
 	pollErrorLogged = false;
