@@ -177,7 +177,7 @@ static void introInit(struct menu *m) {
 	uint n = 1;
 
 	if (haveSavedMap) {
-		snprintf(introText, sizeof(introText), "The results of this test have already been saved to your NAND: %s, %s (%u entries)",
+		snprintf(introText, sizeof(introText), "The results of this test have already been saved to your NAND:\r\n%s, %s (%u entries)",
 			 clockName(map->fxdiv), map->method < 4 ? methodNames[map->method] : "?", map->count);
 
 		introEntries[n++] = &appendEntry;
