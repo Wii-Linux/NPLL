@@ -138,9 +138,24 @@ static void cancelAutoboot(void) {
 }
 
 static void selectCurrentEntry(void) {
+	struct menuEntry *e;
+
 	/* other UI callbacks must finish */
 	if (uiActionActive)
 		return;
+
+	/*
+	 * Nothing may boot until the drivers are up.  Pure navigation is fine, but
+	 * has to skip the quiesce, which would stall us until init finishes.
+	 */
+	if (D_Initializing) {
+		e = curMenu->entries[selected];
+		if (e == &sysInfoEntry || e->selected == UI_UpLevel)
+			e->selected(e);
+		else
+			log_puts("Drivers are still initializing, try again shortly");
+		return;
+	}
 	uiActionActive = true;
 
 	/* finish active discovery first */
@@ -559,7 +574,7 @@ void UI_HandleInputs(void) {
 
 	assert(curMenu);
 
-	if (D_Initializing || uiActionActive)
+	if (uiActionActive)
 		return;
 
 	ev = IN_ConsumeEvent();
@@ -568,7 +583,8 @@ void UI_HandleInputs(void) {
 		hasChanged = true;
 		bodyHeight = canonicalBodyHeight();
 		firstEntryLine = menuEntryBaseLine(curMenu) + selected;
-		if (ev & INPUT_EV_SCREENSHOT) {
+		/* dropped during init, as it would need to quiesce too */
+		if ((ev & INPUT_EV_SCREENSHOT) && !D_Initializing) {
 			uiActionActive = true;
 			TH_Quiesce();
 			(void)V_SaveScreenshot();
