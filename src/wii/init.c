@@ -727,7 +727,6 @@ static void __attribute__((noreturn)) wiiExitThread(void *data) {
 
 	/* IOS is reloaded and ready, hand off to the stub! */
 	log_puts("Handing off to stub...");
-	H_VIDisable();
 	stub = (void (*)(void))(MEM1_CACHED_BASE + 0x1800);
 	stub();
 	__builtin_unreachable();
@@ -767,7 +766,6 @@ static void __attribute__((noreturn)) channelBootThread(void *data) {
 	log_printf("\x1b[1;1H\x1b[2JBooting title %08x-%08x via IOS%u\r\n", args->titleHi, args->titleLo, args->iosVer);
 	H_PrepareForExecEntry();
 	V_Flush();
-	H_VIDisable();
 
 	H_WiiReloadIOS(args->iosVer);
 

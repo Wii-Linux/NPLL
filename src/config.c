@@ -1226,7 +1226,6 @@ static int npllEnsureFS(const struct npllOrigin *origin, char *pathspec, const c
  */
 static u32 preEntryIOSVer;
 static bool preEntryMINISD;
-static bool preEntryDisableVI;
 static bool preEntryLibogcMem;
 
 static void preEntryHook(void) {
@@ -1239,9 +1238,6 @@ static void preEntryHook(void) {
 		if (err != MINI_OK)
 			log_printf("MINI SDHC Discover failed: %d\r\n", err); /* can't really recover */
 	}
-	/* Force libogc to initialize VI and restore its display interrupts. */
-	if (preEntryDisableVI)
-		H_VIDisable();
 	/* Force libogc to reset memory state, IOS doesn't do it for us when not launching a PPC title */
 	if (preEntryLibogcMem) {
 		*(vu32 *)(MEM1_CACHED_BASE + 0x3100) = 0;
@@ -1259,10 +1255,9 @@ static void installPreEntryHook(struct npllEntry *ne) {
 	H_PreEntryMEM1 = H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII &&
 	                 (ne->type == NPLL_TYPE_GENERIC || ne->type == NPLL_TYPE_GENERIC_DOL) &&
 	                 (ne->mods & NPLL_MOD_IOS) && ne->ios;
-	preEntryDisableVI = (ne->type == NPLL_TYPE_GENERIC || ne->type == NPLL_TYPE_GENERIC_DOL) &&
+	preEntryLibogcMem = (ne->type == NPLL_TYPE_GENERIC || ne->type == NPLL_TYPE_GENERIC_DOL) &&
 	                    (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE || H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII);
-	preEntryLibogcMem = preEntryDisableVI;
-	H_PreEntryHook = preEntryDisableVI ? preEntryHook : NULL;
+	H_PreEntryHook = preEntryLibogcMem ? preEntryHook : NULL;
 
 	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII)
 		return;

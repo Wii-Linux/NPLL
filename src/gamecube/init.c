@@ -42,12 +42,6 @@ static __attribute__((noreturn)) void gamecubeExit(void) {
 
 	IRQ_Disable();
 	H_PrepareForExecEntry();
-	/*
-	 * libogc skips __VIInit when ENB is set, then waits for a retrace, which
-	 * will never happen since we disable the display interrupts; force the
-	 * loader to re-initialize VI.
-	 */
-	H_VIDisable();
 	stub = (void (*)(void))(MEM1_CACHED_BASE + 0x1800);
 	stub();
 	__builtin_unreachable();

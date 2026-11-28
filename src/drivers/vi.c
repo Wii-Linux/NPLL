@@ -42,6 +42,7 @@ static REGISTER_DRIVER(viDrv);
 #define XFB_OS_COMP_PIX 16
 static u32 *rgbFb;
 static u16 *xfb;
+static u32 viDIBak[4];
 
 struct viRegs {
 	u16 vtr;
@@ -1181,6 +1182,11 @@ int H_VISetModeTier(enum viModeChoiceIdx tier, enum viMode mode) {
 static void viDrvInit(void) {
 	enum viMode desired;
 	int ret;
+	uint i;
+
+	/* save DIs for SDK/libogc to skip VIInit() w/o hanging */
+	for (i = 0; i < 4; i++)
+		viDIBak[i] = regs->di[i];
 
 	H_VISetModeTier(VI_MODE_CHOICE_EARLY, viGuessEarlyMode());
 	desired = viGetBestMode()->mode;
@@ -1202,10 +1208,17 @@ void H_VIDisable(void) {
 }
 
 static void viDrvCleanup(void) {
+	uint i;
+
 	viInitialized = false;
 	viFlush(0, 0, viVidInfo.width, viVidInfo.height);
 	free(rgbFb);
 	free(xfb);
+
+	/* restore DIs for SDK/libogc to skip VIInit() w/o hanging */
+	for (i = 0; i < 4; i++)
+		regs->di[i] = viDIBak[i];
+
 	viDrv.state = DRIVER_STATE_NOT_READY;
 }
 
