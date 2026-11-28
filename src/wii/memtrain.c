@@ -80,8 +80,6 @@ bool H_MemTrainHaveResult(void) {
 	return haveResult;
 }
 
-/* ---- starting the training ---- */
-
 static void __attribute__((noreturn)) memTrainThread(void *data) {
 	u32 size = (u32)(__memtrain_bin_end - __memtrain_bin_start);
 	void (*entry)(void) = (void (*)(void))MEMTRAIN_BASE;
