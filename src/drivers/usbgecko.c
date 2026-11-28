@@ -78,7 +78,7 @@ static void usbgeckoWriteCharRaw(const char c) {
 		/* spin */
 	}
 
-	usbgeckoTransaction(0xb000u | (u16)(c << 4), slot);
+	usbgeckoTransaction(0xb000u | (u16)((u16)c << 4), slot);
 }
 
 static void usbgeckoWriteChar(const struct outputDevice *dev, const char c) {
