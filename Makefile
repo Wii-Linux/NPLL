@@ -310,12 +310,19 @@ build/%.o: src/%.S
 # MEM1 suspend training, a standalone program which runs from MEM2, embedded as a blob
 MEMTRAIN_SRCS := src/memtrain/start.S src/memtrain/main.c src/memtrain/solver.c
 MEMTRAIN_HDRS := src/memtrain/solver.h src/memtrain/result.h external/mini/recovery.h include/npll/cpu.h
-MEMTRAIN_CFLAGS := -mregnames -msoft-float -mcpu=750 -msdata=none -fno-pic -Iinclude -isystem include -Os -ffreestanding -fno-builtin -fno-stack-protector -fno-tree-loop-distribute-patterns -Wall -Wextra
+ifeq ($(LLVM),1)
+# -fno-builtin already stops loops becoming mem* calls, and there is no sdata
+MEMTRAIN_COMPILER_CFLAGS :=
+else
+# start.S never sets up r13/r2, and our memset/memcpy mustn't become self-calls
+MEMTRAIN_COMPILER_CFLAGS := -msdata=none -fno-tree-loop-distribute-patterns
+endif
+MEMTRAIN_CFLAGS := -mregnames -msoft-float -mcpu=750 -fno-pic -Iinclude -isystem include -Os -ffreestanding -fno-builtin -fno-stack-protector -Wall -Wextra $(MEMTRAIN_COMPILER_CFLAGS)
 
 build/memtrain/payload.elf: $(MEMTRAIN_SRCS) $(MEMTRAIN_HDRS) src/memtrain/payload.ld Makefile
 	$(info $s  LD $@)
 	$(HIDE)mkdir -p $(@D)
-	$(HIDE)$(CC) $(MEMTRAIN_CFLAGS) -nostdlib -nostartfiles -static -Wl,--no-warn-mismatch -T src/memtrain/payload.ld -o $@ $(MEMTRAIN_SRCS) $(LIBS)
+	$(HIDE)$(CC) $(MEMTRAIN_CFLAGS) $(COMPILER_SPECIFIC_LDFLAGS) -nostdlib -nostartfiles -static -Wl,--no-warn-mismatch -T src/memtrain/payload.ld -o $@ $(MEMTRAIN_SRCS) $(LIBS)
 
 build/memtrain/payload.bin: build/memtrain/payload.elf
 	$(info $s  OBJCOPY $@)
