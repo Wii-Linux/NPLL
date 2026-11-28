@@ -29,6 +29,7 @@
 #include <npll/init.h>
 #include <npll/irq.h>
 #include <npll/log.h>
+#include <npll/memtrain.h>
 #include <npll/output.h>
 #include <npll/rtc.h>
 #include <npll/soc.h>
@@ -898,6 +899,9 @@ void __attribute__((noreturn)) H_InitWii(void) {
 	batu = MEM2_UNCACHED_BASE | 0x1fff;
 
 	setbat(3, SETBAT_TYPE_BOTH, batu, batl);
+
+	/* pick up anything MEM1 training left in MEM2, before MEM2 gets used */
+	H_MemTrainEarly();
 
 	/*
 	 * Set up HID4 to set SBE so we can access more BATs

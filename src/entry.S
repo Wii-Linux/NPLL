@@ -319,6 +319,14 @@ _invalidateIcacheDone:
 	addi %r3, %r3, 4
 	b 7b
 8:
+	# remember where the load image ends: MEM1 training restarts us from it
+	lis %r4, __reloc_source_end@h
+	ori %r4, %r4, __reloc_source_end@l
+	oris %r4, %r4, 0x8000
+	lis %r3, H_LowImageEnd@h
+	ori %r3, %r3, H_LowImageEnd@l
+	add %r3, %r3, %r31
+	stw %r4, 0(%r3)
 	lis %r1, __stack_top@h
 	ori %r1, %r1, __stack_top@l
 	add %r1, %r1, %r31

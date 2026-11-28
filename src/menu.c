@@ -20,6 +20,7 @@
 #include <npll/input.h>
 #include <npll/irq.h>
 #include <npll/log.h>
+#include <npll/memtrain.h>
 #include <npll/menu.h>
 #include <npll/output.h>
 #include <npll/partition.h>
@@ -79,13 +80,14 @@ static void rootMenuEjectDiscCB(struct menuEntry *dummy) {
 }
 
 
+static struct menuEntry memTrainEntry = { .name = "MEM1 Suspend Training", .selected = UI_SwitchCB, .data = { (uintptr_t)&UI_MemTrainMenu } };
 static struct menuEntry ejectDiscEntry = { .name = "Eject Disc", .selected = rootMenuEjectDiscCB };
 static struct menuEntry rebootEntry = { .name = "Reboot", .selected = rootMenuRebootCB };
 static struct menuEntry shutdownEntry = { .name = "Shutdown", .selected = rootMenuShutdownCB };
 static struct menuEntry retToLdrEntry = { .name = "Exit to Loader", .selected = rootMenuRetToLdrCB };
 static struct menuEntry sysInfoEntry = { .name = "System Information", .selected = UI_SwitchCB, .data = { (uintptr_t)&UI_SysInfoMenu } };
 
-static struct menuEntry *rootMenuEntries[5] = {
+static struct menuEntry *rootMenuEntries[6] = {
 	&sysInfoEntry,
 };
 
@@ -103,6 +105,10 @@ static void rootMenuInit(struct menu *m) {
 
 	if (H_PlatOps->exit)
 		m->entries[idx++] = &retToLdrEntry;
+
+	/* needs Hollywood/Bollywood power management and our MINI */
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII && H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII)
+		m->entries[idx++] = &memTrainEntry;
 
 	m->numEntries = idx;
 }
@@ -173,6 +179,11 @@ static void uiRedrawWrapper(void *arg) {
 void UI_Init(void) {
 	memset(partitions, 0, sizeof(partitions));
 	UI_Switch(&rootMenu);
+	/* coming back from MEM1 training: show the result, and don't boot anything meanwhile */
+	if (H_MemTrainHaveResult()) {
+		cancelAutoboot();
+		UI_Switch(&UI_MemTrainResultMenu);
+	}
 	T_QueueRepeatingEvent(1000 * 1000, autobootEventCB, NULL);
 	T_QueueRepeatingEvent(10 * 1000, uiRedrawWrapper, NULL);
 }

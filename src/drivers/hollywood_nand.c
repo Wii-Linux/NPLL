@@ -32,6 +32,7 @@
 #include <npll/fs.h>
 #include <npll/irq.h>
 #include <npll/linux.h>
+#include <npll/memtrain.h>
 #include <npll/log.h>
 #include <npll/scfm.h>
 #include <npll/timer.h>
@@ -441,6 +442,7 @@ static void nandInit(void) {
 		if (FS_Mounted == &FS_SFFS) {
 			WC_LoadFromSFFS();
 			L_LoadNetConfigDatFromSFFS();
+			H_MemTrainLoadMap();
 		}
 	}
 

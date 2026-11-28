@@ -1,0 +1,480 @@
+/*
+ * NPLL - Wii - MEM1 suspend training
+ *
+ * Copyright (C) 2026 Techflash
+ *
+ * The training itself is a separate program in MEM2 (src/memtrain/).  This is
+ * just the half that glues around it to the rest of NPLL.
+ */
+
+#define MODULE "memtrain"
+
+#include <assert.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <npll/cache.h>
+#include <npll/console.h>
+#include <npll/flipper/vi.h>
+#include <npll/fs.h>
+#include <npll/irq.h>
+#include <npll/log.h>
+#include <npll/log_internal.h>
+#include <npll/memtrain.h>
+#include <npll/panic.h>
+#include <npll/thread.h>
+#include <npll/timer.h>
+#include <npll/utils.h>
+#include <npll/video.h>
+#include "../fs/sffs.h"
+#include "../memtrain/result.h"
+#include "ios_fs.h"
+#include "ios_ipc.h"
+#include "mini_ipc.h"
+
+#define MAP_DIR   "/npll"
+#define MAP_PATH  "/npll/mem1crpt.inf"
+/* the IOS used for saving */
+#define SAVE_IOS  9
+#define MAP_MAX   (16 + 4 * PM_MAX_WORDS)
+/* where NPLL's own load image sits, and is entered */
+#define NPLL_ENTRY (MEM1_CACHED_BASE + 0x4000u)
+
+extern const u8 __memtrain_bin_start[], __memtrain_bin_end[];
+
+/* set by entry.S */
+u32 H_LowImageEnd;
+
+static struct mtResult result __attribute__((aligned(32)));
+static bool haveResult;
+/* the map found on NAND at boot, which training can add to */
+static u32 savedMap[4 + PM_MAX_WORDS];
+static bool haveSavedMap;
+static bool appendRequested;
+
+static void __attribute__((noreturn)) restartNPLL(void) {
+	log_puts("Restarting NPLL");
+	IRQ_Disable();
+	dcache_flush((const void *)MEM1_CACHED_BASE, H_MEM1Size);
+	icache_invalidate((void *)MEM1_CACHED_BASE, H_LowImageEnd - MEM1_CACHED_BASE);
+
+	asm volatile("mtlr %0; blr" :: "r"(NPLL_ENTRY));
+	__builtin_unreachable();
+}
+
+void H_MemTrainEarly(void) {
+	struct mtResult *shared = (struct mtResult *)MT_RESULT_BASE;
+
+	if (shared->magic != MT_MAGIC_DONE)
+		return;
+	memcpy(&result, shared, sizeof(result));
+	/* only ever shown once */
+	shared->magic = 0;
+	dcache_flush(shared, sizeof(*shared));
+	haveResult = true;
+	/* the IOS we first started under, in case we were started again without it */
+	H_ConsoleInfo.wii.bootIOS = result.bootIOS;
+}
+
+bool H_MemTrainHaveResult(void) {
+	return haveResult;
+}
+
+/* ---- starting the training ---- */
+
+static void __attribute__((noreturn)) memTrainThread(void *data) {
+	u32 size = (u32)(__memtrain_bin_end - __memtrain_bin_start);
+	void (*entry)(void) = (void (*)(void))MEMTRAIN_BASE;
+	struct mtResult *shared = (struct mtResult *)MT_RESULT_BASE;
+
+	(void)data;
+	L_Method = LOG_METHOD_ALL_ODEV;
+	log_printf("\x1b[1;1H\x1b[2JMEM1 suspend training is running.\r\n");
+	log_puts("The screen stays off until it is finished, then NPLL comes back.");
+
+	H_PrepareForExecEntry();
+	V_Flush();
+	/* nothing may scan out of or write to memory from here on */
+	H_VIDisable();
+	IRQ_Disable();
+
+	memset(shared, 0, sizeof(*shared));
+	shared->magic = MT_MAGIC_PENDING;
+	shared->bootIOS = H_ConsoleInfo.wii.bootIOS;
+	if (appendRequested) {
+		shared->append = 1;
+		memcpy(shared->map, savedMap, sizeof(savedMap));
+	}
+	dcache_flush(shared, sizeof(*shared));
+
+	/* we're on a MEM1 stack, so the whole of low MEM2 is ours */
+	memcpy((void *)MEMTRAIN_BASE, __memtrain_bin_start, size);
+	dcache_flush_icache_invalidate((const void *)MEMTRAIN_BASE, size);
+	entry();
+	__builtin_unreachable();
+}
+
+static const char *clockName(u32 fxdiv) {
+	switch (fxdiv) {
+	case PM_IDLE_DIV_81MHZ: return "81 MHz";
+	case PM_IDLE_DIV_101MHZ: return "101.25 MHz";
+	case PM_IDLE_DIV_121MHZ: return "121.5 MHz";
+	case PM_IDLE_DIV_162MHZ: return "162 MHz";
+	case PM_IDLE_DIV_54MHZ: return "54 MHz";
+	default: return "?";
+	}
+}
+
+static const char *const methodNames[] = { "nothing to repair", "saved words", "saved regions", "ECC lines" };
+
+static void startTraining(bool append) {
+	/* MINI hands us its boundary as a physical address */
+	if (!H_ConsoleInfo.wii.mem2Top || (uintptr_t)physToCached(H_ConsoleInfo.wii.mem2Top) < MEMTRAIN_BASE + MEMTRAIN_SIZE + 0x03000000u)
+		panic("memtrain: no room in MEM2");
+
+	appendRequested = append && haveSavedMap;
+	TH_Handoff(POOL_MEM1, memTrainThread, NULL);
+}
+
+static void replaceCB(struct menuEntry *dummy) {
+	(void)dummy;
+	startTraining(false);
+}
+
+static void appendCB(struct menuEntry *dummy) {
+	(void)dummy;
+	startTraining(true);
+}
+
+#define INTRO_TEXT \
+"NPLL will test suspending and resuming very rapidly to determine whether or not\n" \
+"your console is susceptible to MEM1 corrupting during suspend, and how best to\n" \
+"mitigate it if so.  If you skip this process, suspend and resume functionality\n" \
+"will still work, but will be less power-efficient than it could be, as\n" \
+"downclocking will be skipped.\n" \
+"\n" \
+"This process will take a minimum of 5 minutes.  On healthy consoles (most), it\n" \
+"should complete almost immediately after 5 minutes have elapsed.  On consoles\n" \
+"with heavily inconsistent memory corruption that cannot be conclusively\n" \
+"identified, it may take much longer; however, this is unlikely.  It will likely\n" \
+"take between 5 to 10 minutes.\n" \
+"\n" \
+"NPLL must turn off the video output during these tests due to hardware\n" \
+"limitations.  You can tell that the test is still running as long as the disc\n" \
+"slot LED (or power LED on Wii Mini) is still blinking.  If this LED is stuck on\n" \
+"or stuck off for an exteneded period of time and the video signal has not\n" \
+"come back, the test may have crashed.  If it is is still blinking, the test is\n" \
+"still running.  When the process completes, NPLL will display the results\n" \
+"onscreen.  You can watch logs of what's happening via USB Gecko if you have\n" \
+"one.\n"
+
+static char introText[320];
+static struct menuEntry introBackEntry = { .name = "Back", .selected = UI_UpLevel };
+static struct menuEntry replaceEntry = { .selected = replaceCB };
+static struct menuEntry appendEntry = { .name = "Append: retest and add to the saved map", .selected = appendCB };
+static struct menuEntry *introEntries[3] = { &introBackEntry };
+
+static void introInit(struct menu *m) {
+	const struct pm_recovery_map *map = (const struct pm_recovery_map *)savedMap;
+	uint n = 1;
+
+	if (haveSavedMap) {
+		snprintf(introText, sizeof(introText), "The results of this test have already been saved to your NAND: %s, %s (%u entries)",
+			 clockName(map->fxdiv), map->method < 4 ? methodNames[map->method] : "?", map->count);
+
+		introEntries[n++] = &appendEntry;
+		strcpy(replaceEntry.name, "Replace: train from scratch");
+	}
+	else {
+		strcpy(introText, INTRO_TEXT);
+		strcpy(replaceEntry.name, "Start training");
+	}
+	introEntries[n++] = &replaceEntry;
+
+	m->numEntries = n;
+	m->content = introText;
+}
+
+struct menu UI_MemTrainMenu = {
+	.header = "NPLL - MEM1 Suspend Training",
+	.footer = FOOTER_CONTROLS,
+	.entries = introEntries,
+	.numEntries = 1,
+	.entryCapacity = 3,
+	.init = introInit,
+};
+
+/* save using ISFS since our own SFFS driver is read-only */
+static struct isfsAttr isfsAttr __attribute__((aligned(32)));
+static char isfsPath[64] __attribute__((aligned(32)));
+static u8 mapFile[MAP_MAX] __attribute__((aligned(32)));
+
+static void setAttr(const char *path) {
+	memset(&isfsAttr, 0, sizeof(isfsAttr));
+	snprintf(isfsAttr.path, sizeof(isfsAttr.path), "%s", path);
+	isfsAttr.ownerPerm = 3;
+	isfsAttr.groupPerm = 3;
+	isfsAttr.otherPerm = 1;
+}
+
+/* account for IOS having a stroke after we just reloaded it */
+#define SAVE_ATTEMPTS  20
+#define SAVE_SETTLE_MS 1000
+#define SAVE_RETRY_MS  250
+
+/* returns 0, or an IOS error with *step saying where */
+static int storeMap(u32 *step) {
+	const struct pm_recovery_map *map = (const struct pm_recovery_map *)result.map;
+	u32 len = 0;
+	int fd, ret;
+
+	if (result.status == MT_PASS) {
+		len = 16 + 4 * map->count;
+		if (map->magic != PM_RECOVERY_MAGIC || len > sizeof(mapFile)) {
+			*step = 0;
+			return -1;
+		}
+		memcpy(mapFile, map, len);
+	}
+
+	*step = 1;
+	ret = ISFS_Init();
+	if (ret)
+		return ret;
+
+	*step = 2;
+	setAttr(MAP_DIR);
+	ret = ISFS_CreateDir(&isfsAttr);
+	if (ret && ret != ISFS_EEXIST)
+		return ret;
+
+	*step = 3;
+	setAttr(MAP_DIR);
+	ret = ISFS_CreateDir(&isfsAttr);
+	if (ret != ISFS_EEXIST)
+		return ret ? ret : -1;
+
+	/* nuke old map so we can replace it with the new one */
+	*step = 4;
+	memset(isfsPath, 0, sizeof(isfsPath));
+	snprintf(isfsPath, sizeof(isfsPath), "%s", MAP_PATH);
+	ret = ISFS_Delete(isfsPath);
+	if (ret && ret != ISFS_ENOENT)
+		return ret;
+
+	if (!len)
+		return 0;
+
+	*step = 5;
+	setAttr(MAP_PATH);
+	ret = ISFS_CreateFile(&isfsAttr);
+	if (ret)
+		return ret;
+
+	*step = 6;
+	setAttr(MAP_PATH);
+	ret = ISFS_CreateFile(&isfsAttr);
+	if (ret != ISFS_EEXIST)
+		return ret ? ret : -1;
+
+	*step = 7;
+	fd = IOS_Open(isfsPath, IOS_MODE_WRITE);
+	if (fd < 0)
+		return fd;
+
+	*step = 8;
+	ret = IOS_Write(fd, mapFile, len);
+	if (ret != (int)len) {
+		IOS_Close(fd);
+		return ret < 0 ? ret : -1;
+	}
+
+	*step = 9;
+	return IOS_Close(fd);
+}
+
+static int storeMapRetrying(u32 *step) {
+	uint attempt;
+	int ret = -1;
+
+	mdelay(SAVE_SETTLE_MS);
+	for (attempt = 1; attempt <= SAVE_ATTEMPTS; attempt++) {
+		ret = storeMap(step);
+		if (!ret) {
+			ISFS_Shutdown();
+			return 0;
+		}
+
+		log_printf("Save attempt %u failed at step %u: %d\r\n", attempt, *step, ret);
+		/* start over with a clean slate, also close /dev/fs */
+		IOS_Reset();
+		mdelay(SAVE_RETRY_MS);
+	}
+	return ret;
+}
+
+static void __attribute__((noreturn)) saveThread(void *data) {
+	struct mtResult *shared = (struct mtResult *)MT_RESULT_BASE;
+	u32 iosVer = (u32)(uintptr_t)data, step = 0;
+	int ret;
+
+	L_Method = LOG_METHOD_ALL_ODEV;
+	log_printf("\x1b[1;1H\x1b[2JSaving the MEM1 map through IOS%u...\r\n", iosVer);
+	H_PrepareForExecEntry();
+	V_Flush();
+	H_VIDisable();
+
+	/* will trash heap data in MEM2 */
+	H_WiiReloadIOS(iosVer);
+
+	ret = storeMapRetrying(&step);
+	if (ret)
+		log_printf("Saving failed at step %u: %d\r\n", step, ret);
+	else
+		log_puts("Saved");
+
+	if (ret) {
+		/* show the result again after the restart, with the error, so it can be retried */
+		result.saveError = ret;
+		result.saveStep = step;
+		result.magic = MT_MAGIC_DONE;
+		memcpy(shared, &result, sizeof(result));
+		dcache_flush(shared, sizeof(*shared));
+	}
+
+	restartNPLL();
+}
+
+static char resultText[1024];
+
+static void __attribute__((format(printf, 1, 2))) resultAdd(const char *fmt, ...) {
+	size_t used = strlen(resultText);
+	va_list ap;
+
+	va_start(ap, fmt);
+	vsnprintf(resultText + used, sizeof(resultText) - used, fmt, ap);
+	va_end(ap);
+}
+
+static void saveCB(struct menuEntry *dummy);
+static struct menuEntry saveEntry = { .selected = saveCB };
+static struct menuEntry discardEntry = { .name = "Discard and continue", .selected = UI_UpLevel };
+static struct menuEntry *resultEntries[] = { &saveEntry, &discardEntry };
+
+static void resultInit(struct menu *m) {
+	static const char *const outcomes[] = { "not tried", "passed", "too much damage", "failed verification" };
+	const struct pm_recovery_map *map = (const struct pm_recovery_map *)result.map;
+	uint i;
+
+	resultText[0] = '\0';
+	resultAdd("Training took %u seconds.\n\n", result.seconds);
+
+	switch (result.status) {
+	case MT_PASS:
+		resultAdd("Idle clock for suspend: %s\n", clockName(map->fxdiv));
+		resultAdd("Repair after resume: %s (%u entries)\n",
+			  map->method < 4 ? methodNames[map->method] : "?", map->count);
+		if (result.append)
+			resultAdd("Added to the saved map, which had %u entries.\n", result.seeded);
+		break;
+	case MT_DEFECTIVE:
+		resultAdd("MEM1 is DEFECTIVE: it is corrupt even without suspending.\n");
+		break;
+	default:
+		resultAdd("No idle clock works on this console; suspend will not downclock.\n");
+		break;
+	}
+
+	resultAdd("\n");
+	for (i = 0; i < MT_SPEEDS; i++) {
+		const struct mtSpeed *s = &result.speed[i];
+
+		if (s->outcome == MT_NOT_TRIED || s->outcome > MT_VERIFY_FAILED)
+			continue;
+		resultAdd("%s: %s - %u words, %u cycles, %u unusual\n", clockName(s->fxdiv),
+			  outcomes[s->outcome], s->words, s->cycles, s->bursts);
+	}
+
+	if (result.saveError)
+		resultAdd("\nSAVING FAILED at step %u, error %d.\n", result.saveStep, result.saveError);
+
+	snprintf(saveEntry.name, sizeof(saveEntry.name), "%s", result.status == MT_PASS ?
+		 "Save to NAND and restart NPLL" : "Remove any saved map and restart NPLL");
+	m->content = resultText;
+}
+
+static void startSave(void) {
+	int ret;
+
+	ret = H_WiiPreloadIOS(SAVE_IOS);
+	if (ret) {
+		log_printf("Can't save: IOS%u preload failed: %d\r\n", SAVE_IOS, ret);
+		return;
+	}
+
+	result.saveError = 0;
+	if (H_ConsoleInfo.wii.bootIOS <= 0)
+		H_ConsoleInfo.wii.bootIOS = SAVE_IOS;
+
+	TH_Handoff(POOL_MEM1, saveThread, (void *)(uintptr_t)SAVE_IOS);
+}
+
+static void saveCB(struct menuEntry *dummy) {
+	(void)dummy;
+	startSave();
+}
+
+struct menu UI_MemTrainResultMenu = {
+	.header = "NPLL - MEM1 Suspend Training Result",
+	.footer = FOOTER_CONTROLS,
+	.entries = resultEntries,
+	.numEntries = 2,
+	.entryCapacity = 2,
+	.init = resultInit,
+};
+
+void H_MemTrainLoadMap(void) {
+	const struct pm_recovery_map *map = (const struct pm_recovery_map *)mapFile;
+	struct ipc_request_mini req;
+	ssize_t size, got;
+	int fd;
+
+	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII || H_ConsoleInfo.physConsole != CONSOLE_TYPE_WII || FS_Mounted != &FS_SFFS)
+		return;
+
+	fd = FS_Open(MAP_PATH);
+	if (fd < 0) {
+		log_puts("No MEM1 map saved: suspend won't downclock until training has been run");
+		return;
+	}
+
+	size = FS_GetSize(fd);
+	if (size < 16 || size > (ssize_t)sizeof(mapFile)) {
+		log_printf("MEM1 map has a bad size: %d\r\n", (int)size);
+		FS_Close(fd);
+		return;
+	}
+	got = FS_Read(fd, mapFile, (size_t)size);
+	FS_Close(fd);
+	if (got != size || map->magic != PM_RECOVERY_MAGIC || map->count > PM_MAX_WORDS ||
+	    size != (ssize_t)(sizeof(*map) + 4 * map->count)) {
+		log_puts("MEM1 map is unreadable or corrupt, ignoring it");
+		return;
+	}
+	memcpy(savedMap, mapFile, (size_t)size);
+	haveSavedMap = true;
+
+	if (MINI_IPCExchange(&req, IPC_MINI_CODE_PM_SUPPORTED, 400, 3, 0) != MINI_OK ||
+	    req.args[0] != IPC_MINI_PM_MAGIC || req.args[1] < IPC_MINI_PM_VERSION_MEM1MAP) {
+		log_puts("This MINI can't take a MEM1 map");
+		return;
+	}
+
+	dcache_flush(mapFile, (size_t)size);
+	if (MINI_IPCExchange(&req, IPC_MINI_CODE_PM_LOAD_MEM1MAP, 400, 3, 1, (u32)(uintptr_t)virtToPhys(mapFile)) != MINI_OK || req.args[0] != 1) {
+		log_puts("MINI rejected the MEM1 map");
+		return;
+	}
+	log_printf("MEM1 map loaded: suspend idle at %s, %u entries to repair\r\n",
+		   clockName(map->fxdiv), map->count);
+}

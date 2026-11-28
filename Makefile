@@ -150,7 +150,7 @@ LDFLAGS_FINAL := $(CFLAGS) -g0 $(LDFLAGS) -Wl,--gc-sections
 build/bs1.o build/entry.o: CFLAGS := $(filter-out -mrelocatable,$(CFLAGS))
 
 # Bootstrap
-SOURCE  := bs1.S entry.S gamecube/init.c wii/init.c wii/ios_ipc.c wii/ios_es.c wii/ioshax.c wii/mini_ipc.c wiiu/init.c init.c tiny_usbgecko.c platOps_debug.c
+SOURCE  := bs1.S entry.S gamecube/init.c wii/memtrain.c memtrain_blob.S wii/init.c wii/ios_ipc.c wii/ios_es.c wii/ios_fs.c wii/ioshax.c wii/mini_ipc.c wiiu/init.c init.c tiny_usbgecko.c platOps_debug.c
 # CPU plumbing
 SOURCE  += cpu_asm.S exception_entry.S irq_asm.S thread_asm.S cpu.c exception.c irq.c
 # Core subsystems
@@ -306,6 +306,22 @@ build/%.o: src/%.S
 	$(info $s  AS $<)
 	$(HIDE)mkdir -p $(@D)
 	$(HIDE)$(CC) $(ASFLAGS) $(CFLAGS) -o $@ -c $<
+
+# MEM1 suspend training, a standalone program which runs from MEM2, embedded as a blob
+MEMTRAIN_SRCS := src/memtrain/start.S src/memtrain/main.c src/memtrain/solver.c
+MEMTRAIN_HDRS := src/memtrain/solver.h src/memtrain/result.h external/mini/recovery.h include/npll/cpu.h
+MEMTRAIN_CFLAGS := -mregnames -msoft-float -mcpu=750 -msdata=none -fno-pic -Iinclude -isystem include -Os -ffreestanding -fno-builtin -fno-stack-protector -fno-tree-loop-distribute-patterns -Wall -Wextra
+
+build/memtrain/payload.elf: $(MEMTRAIN_SRCS) $(MEMTRAIN_HDRS) src/memtrain/payload.ld Makefile
+	$(info $s  LD $@)
+	$(HIDE)mkdir -p $(@D)
+	$(HIDE)$(CC) $(MEMTRAIN_CFLAGS) -nostdlib -nostartfiles -static -Wl,--no-warn-mismatch -T src/memtrain/payload.ld -o $@ $(MEMTRAIN_SRCS) $(LIBS)
+
+build/memtrain/payload.bin: build/memtrain/payload.elf
+	$(info $s  OBJCOPY $@)
+	$(HIDE)$(OBJCOPY) -O binary $< $@
+
+build/memtrain_blob.o: build/memtrain/payload.bin
 
 # to make it bail if the user doesn't have MINI pulled
 external/mini/armboot.bin: external/mini/Makefile
