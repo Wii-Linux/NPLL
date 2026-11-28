@@ -149,7 +149,7 @@ HW_GPIOB_IN, HW_GPIO_DIR, HW_GPIO_OUT, HW_GPIO_IN);
 	if (!vWii)
 		HW_GPIO_DIR = dir;
 
-	/* register the current state of the inlog_puts */
+	/* register the current state of the inputs */
 	prevIn = HW_GPIOB_IN;
 
 	/* register our IRQ handler */
