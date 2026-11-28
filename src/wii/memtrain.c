@@ -36,7 +36,7 @@
 #define MAP_PATH  "/npll/mem1crpt.inf"
 /* the IOS used for saving */
 #define SAVE_IOS  9
-#define MAP_MAX   (16 + 4 * PM_MAX_WORDS)
+#define MAP_MAX   (sizeof(struct pm_recovery_map) + 4 * PM_MAX_WORDS)
 /* where NPLL's own load image sits, and is entered */
 #define NPLL_ENTRY (MEM1_CACHED_BASE + 0x4000u)
 
