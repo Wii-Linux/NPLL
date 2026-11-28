@@ -129,6 +129,14 @@ static bool testMEM2(void) {
 		return true;
 }
 
+/* kill MINI's infohdr so a future boot doesn't see it just after init and assume it's valid */
+static void invalidateMINIInfoHdr(void) {
+	if (MINI_ValidInfoHdr() != MINI_OK)
+		return;
+	*(vu32 *)(MEM2_UNCACHED_BASE + MEM2_SIZE_WII - 4) = 0;
+	sync();
+}
+
 /* returns true if MINI said it was ready, false on timeout */
 static bool waitMiniReady(u32 timeoutUs) {
 	u64 tb = mftb();
@@ -213,6 +221,10 @@ static void armbootnow(void) {
 
 	/* tell MINI not to reset us pretty please */
 	MINI_BOOT_MAGIC_PTR = MINI_NO_RESET_MAGIC;
+
+	/* get rid of any MINI left over from an earlier boot */
+	invalidateMINIInfoHdr();
+	MINI_READY_PTR = 0;
 
 	/* ES stuff so we can reload */
 	log_puts("Reloading...");
@@ -653,6 +665,12 @@ static void jumpToIOSImage(u32 iosVer) {
 
 	log_printf("IOS: image placed at %08x, jumping to %08x\r\n", IOS_IMAGE_PHYS, IOS_IMAGE_PHYS + hdr->hdrSize);
 
+	/* ack IPC flags */
+	HW_IPC_PPCCTRL = HW_IPC_PPCCTRL_Y1 | HW_IPC_PPCCTRL_Y2;
+
+	/* MINI is gone after this, don't let the next NPLL find it */
+	invalidateMINIInfoHdr();
+
 	/* SYS_JUMP has no reply */
 	err = MINI_IPCPost(IPC_MINI_CODE_JUMP, 0, 1, IOS_IMAGE_PHYS + hdr->hdrSize);
 	if (err != MINI_OK)
@@ -667,21 +685,19 @@ void H_WiiReloadIOS(u32 iosVer) {
 	jumpToIOSImage(iosVer);
 	log_puts("Waiting for IOS...");
 
-	while ((u32)IOS_GetVersion() != iosVer) {
-		mdelay(1);
-		i++;
-		if (i >= IOS_BOOT_TIMEOUT_MS)
-			panic("IOS reload stuck");
-	}
-
-	/* wait for PPCCTRL to match expected value */
-	i = 0;
+	/*
+	 * Wait for the new IOS to signal that its IPC is up.  Don't poke IPC before
+	 * then.  (lowmem 0x3140 tells us nothing, we wrote it ourselves)
+	 */
 	while (!(HW_IPC_PPCCTRL & (HW_IPC_PPCCTRL_Y2 | HW_IPC_PPCCTRL_Y1))) {
 		mdelay(1);
 		i++;
 		if (i >= IOS_BOOT_TIMEOUT_MS)
-			panic("IOS reload succeeded but stuck waiting for IPC");
+			panic("IOS reload stuck waiting for IPC");
 	}
+
+	/* consume the signal, so it can't be mistaken for the ack of our first request */
+	HW_IPC_PPCCTRL = HW_IPC_PPCCTRL_Y2 | HW_IPC_PPCCTRL_X2;
 
 	tb = mftb();
 	while (true) {
@@ -940,7 +956,9 @@ void __attribute__((noreturn)) H_InitWii(void) {
 			SET_SFLAG(SFLAG_AHBPROT_PERMS, HW_AHBPROT == 0xffffffff);
 			SET_SFLAG(SFLAG_SRNPROT_PERMS, HW_SRNPROT & SRNPROT_AHPEN);
 			SET_SFLAG(SFLAG_MEM2_ACCESS, testMEM2());
-			SET_SFLAG(SFLAG_CUR_MINI, GET_SFLAG(SFLAG_MEM2_ACCESS) ? MINI_ValidInfoHdr() == MINI_OK : false);
+			/* if we came from IOS, MINI can't be running until we've started it ourselves */
+			SET_SFLAG(SFLAG_CUR_MINI, GET_SFLAG(SFLAG_MEM2_ACCESS) && (GET_SFLAG(SFLAG_ORIG_MINI) || GET_SFLAG(SFLAG_RAN_ABN)) ?
+				MINI_ValidInfoHdr() == MINI_OK : false);
 
 			if (!GET_SFLAG(SFLAG_CUR_MINI)) {
 				GOTO_STATE(STATE_ANALYZE_IOS);
@@ -1010,6 +1028,9 @@ void __attribute__((noreturn)) H_InitWii(void) {
 			assert(!GET_SFLAG(SFLAG_CUR_MINI));
 
 			armbootnow();
+			/* don't fail here, STATE_ANALYZE_IOS has its own retries */
+			if (!waitMiniReady(MINI_READY_TIMEOUT_RELOAD_US))
+				log_puts("Wii: MINI never signalled ready after ARMBootNow");
 			SET_SFLAG(SFLAG_RAN_ABN, true);
 			GOTO_STATE(STATE_ANALYZE);
 			break;
@@ -1064,7 +1085,7 @@ void __attribute__((noreturn)) H_InitWii(void) {
 				break;
 			}
 			else
-				__builtin_unreachable();
+				panic("H_InitWii: impossible MINI state");
 		}
 		case STATE_MINI_INIT: {
 			assert(GET_SFLAG(SFLAG_CUR_MINI));
