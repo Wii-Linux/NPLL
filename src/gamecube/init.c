@@ -5,6 +5,7 @@
  */
 
 #define MODULE "GCN"
+#include <npll/cache.h>
 #include <npll/console.h>
 #include <npll/drivers.h>
 #include <npll/flipper/vi.h>
@@ -59,6 +60,7 @@ static struct platOps gamecubePlatOps = {
 
 void __attribute__((noreturn)) H_InitGameCube(void) {
 	u32 *sig;
+	vu32 *dicmdbuf0;
 
 	/* we want to load GameCube drivers */
 	D_DriverMask = DRIVER_ALLOW_GAMECUBE;
@@ -75,6 +77,35 @@ void __attribute__((noreturn)) H_InitGameCube(void) {
 		log_puts("Detected Swiss-compatible reload stub");
 		H_PlatOps->exit = gamecubeExit;
 	}
+
+	/*
+	 * Hollywood w/ stock BC/MIOS keeps the DVD video disable bit in HW_COMPAT
+	 * set.  Flipper has no such mechanism, so if DVD video read commands get
+	 * filtered, it is definitive proof that this is a Hollywood SoC.  If they
+	 * don't, it isn't necessarily proof that this is Flipper; cMIOS/cBC might
+	 * have disabled the protection.  It would be extremely silly if they did, but
+	 * it is possible, so just keep the initial guess that it's Flipper if the
+	 * write does go through.
+	 */
+	dicmdbuf0 = (vu32 *)(FLIPPER_DI_BASE + 0x8);
+	/* DVD read */
+	*dicmdbuf0 = 0xd0000000; sync();
+	/* the write was blocked, this is Hollywood */
+	if (*dicmdbuf0 != 0xd0000000)
+		H_ConsoleInfo.soc = SOC_TYPE_HOLLYWOOD;
+
+	/*
+	 * If we have a Hollywood SoC and Broadway CPU, it's reasonable to assume that
+	 * this is effectively certain to be a Wii now.  No known hardware has
+	 * Hollywood and Broadway whilst belonging to the GameCube family.  We can get
+	 * further evidence once the EXI driver is up and tries to read the IPL ROM,
+	 * but we're not there quite yet.  It'll load in just a moment, but not quite
+	 * yet.  If we just have Broadway but not (necessarily) Hollywood, it could
+	 * either be a Broadway Evaluation Board, or a Wii with cBC/cMIOS; we can't
+	 * tell the difference, so don't try to guess.
+	 */
+	if (H_ConsoleInfo.soc == SOC_TYPE_HOLLYWOOD && H_ConsoleInfo.cpu == CPU_TYPE_BROADWAY)
+		H_ConsoleInfo.physConsole = CONSOLE_TYPE_WII;
 
 	/* kick off the real init */
 	I_InitCommon();
