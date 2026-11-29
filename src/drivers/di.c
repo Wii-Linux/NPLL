@@ -1029,12 +1029,51 @@ static void diUnwedge(void) {
 	}
 }
 
+static bool diCanSkipReset(void) {
+	u32 status;
+	u8 state;
+	int ret;
+
+	if (H_ConsoleInfo.physConsole != CONSOLE_TYPE_WII)
+		return false;
+
+	ret = diGetStatusRaw(&status);
+	if (ret) {
+		log_printf("Pre-reset status request failed: %d\r\n", ret);
+		return false;
+	}
+
+	/*
+	 * "Lid Open" is what a Wii drive reports while empty; a reset doesn't
+	 * change that, and inserting a disc gets its own reset anyway.
+	 */
+	state = DI_STATUS_GET_STATUS(status);
+	if (state != DI_STATUS_OK && state != DI_STATUS_LID_OPEN &&
+	    state != DI_STATUS_NO_DISC && state != DI_STATUS_ID_NOT_READ) {
+		log_printf("Drive status %08x needs a reset\r\n", status);
+		return false;
+	}
+
+	log_printf("Drive status %08x is usable, skipping reset\r\n", status);
+	return true;
+}
+
+/* reset the drive and wait for it to come back */
+static int diResetAndWait(u32 *status) {
+	if (diReset())
+		return -ENODEV;
+	if (diStopping)
+		return -EINTR;
+
+	return diWaitForStatus("init reset", status);
+}
+
 static void diInit(void) {
 	struct diInquiryResponse resp ALIGN(32);
 	char status[128];
 	u32 rawStatus;
 	int ret;
-	bool irqs;
+	bool irqs, skippedReset;
 
 	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE)
 		regs = (volatile struct diRegs *)FLIPPER_DI_BASE;
@@ -1087,10 +1126,16 @@ static void diInit(void) {
 	if (diStopping)
 		return;
 
-	/* reset the drive */
-	if (diReset()) {
-		diDrv.state = DRIVER_STATE_NO_HARDWARE;
+	/* reset the drive, unless it's fine as it is */
+	skippedReset = diCanSkipReset();
+	if (diStopping)
 		return;
+	if (!skippedReset) {
+		diUnwedge();
+		if (diReset()) {
+			diDrv.state = DRIVER_STATE_NO_HARDWARE;
+			return;
+		}
 	}
 	if (diStopping)
 		return;
@@ -1131,6 +1176,20 @@ static void diInit(void) {
 		ret = diProbeNewMedia();
 		if (diStopping)
 			return;
+
+		/* the drive may not have been as usable as it claimed */
+		if (skippedReset && ret && ret != -ENOMEDIUM && !(regs->cr & DI_CR_TSTART)) {
+			log_printf("Probe without reset failed (%d), resetting\r\n", ret);
+			if (diResetAndWait(&rawStatus)) {
+				if (!diStopping)
+					diDrv.state = DRIVER_STATE_NO_HARDWARE;
+				return;
+			}
+			ret = diProbeNewMedia();
+			if (diStopping)
+				return;
+		}
+
 		if (ret == -EAGAIN)
 			log_puts("Initial DI media probe remains ambiguous; leaving media unregistered");
 	}
