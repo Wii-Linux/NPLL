@@ -44,7 +44,7 @@ extern struct diInquiryResponse H_DIInquiryResp;
  * "NR Reader".
  * RVL_SDK doesn't handle this device code.
  */
-#define DVD_DEVCODE_DOT_001         0x0001
+#define DVD_DEVCODE_NR_RD           0x0001
 /*
  * Swiss calls this "RVL-ROM Reader".
  * This is in my retail Wiis.
@@ -65,7 +65,7 @@ extern struct diInquiryResponse H_DIInquiryResp;
  * "NPDP Reader".
  */
 #define DVD_DEVCODE_GBOX            0x0200
-#define DVD_DEVCODE_DOT_002         0x0200
+#define DVD_DEVCODE_NPDP_RD         0x0200
 #define DVD_DEVCODE_GDEV            0x0201
 #define DVD_DEVCODE_NDEV            0x0202
 /*
