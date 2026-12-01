@@ -27,6 +27,7 @@
 #include <npll/console.h>
 #include <npll/drivers.h>
 #include <npll/endian.h>
+#include <npll/flipper/di.h>
 #include <npll/irq.h>
 #include <npll/log.h>
 #include <npll/soc.h>
@@ -118,19 +119,6 @@
 #define DI_STATUS_GET_STATUS(status) (u8)((status & 0xff000000) >> 24)
 #define DI_STATUS_GET_ERR(status)    (status & 0x00ffffff)
 
-/* Wii drive dates to drivechip names */
-#define DMS_D2A_DATE 0x20060526
-#define D2B_DATE     0x20060907
-#define D2C_D2E_DATE 0x20070213
-#define D3_DATE      0x20080714
-#define D4v1_DATE    0x20081218
-#define D4v2_DATE_1  0x20091121
-#define D4v2_DATE_2  0x20101207
-#define MINI_DATE    0x20120629
-#define WIIU_DATE_1  0x20110628
-#define WIIU_DATE_2  0x20120712
-
-
 #define DVD_BLOCK_SIZE 2048
 #define DI_TIMEOUT_PRESENCE_US  (100 * 1000)
 #define DI_TIMEOUT_SHORT_US     (2 * 1000 * 1000)
@@ -172,11 +160,7 @@ enum diMediaState {
 	DI_MEDIA_UNKNOWN
 };
 
-struct diInquiryResponse {
-	u32 unk;
-	u32 date; /* e.g. 0x20080714 */
-	u32 pad[6];
-};
+struct diInquiryResponse H_DIInquiryResp ALIGN(32) = { 0 };
 
 struct discID {
 	u8 bytes[32];
@@ -1069,7 +1053,6 @@ static int diResetAndWait(u32 *status) {
 }
 
 static void diInit(void) {
-	struct diInquiryResponse resp ALIGN(32);
 	char status[128];
 	u32 rawStatus;
 	int ret;
@@ -1082,7 +1065,7 @@ static void diInit(void) {
 		HW_COMPAT &= ~HW_COMPAT_DVDVIDEO;
 	}
 
-	memset(&resp, 0, sizeof(resp));
+	memset(&H_DIInquiryResp, 0, sizeof(H_DIInquiryResp));
 
 	diDrv.state = DRIVER_STATE_INITIALIZING;
 	diStopping = false;
@@ -1092,7 +1075,7 @@ static void diInit(void) {
 		irqs = IRQ_DisableSave();
 		regs->sr = DI_SR_INTS;
 		regs->cvr = DI_CVR_CVRINT;
-		ret = diDoCMDTimeout(DI_CMD_INQUIRY, 0, sizeof(resp), &resp, sizeof(resp), DI_TIMEOUT_PRESENCE_US);
+		ret = diDoCMDTimeout(DI_CMD_INQUIRY, 0, sizeof(H_DIInquiryResp), &H_DIInquiryResp, sizeof(H_DIInquiryResp), DI_TIMEOUT_PRESENCE_US);
 		if (ret) {
 			/* drive is dead, keep it in reset */
 			if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII)
@@ -1141,14 +1124,14 @@ static void diInit(void) {
 		return;
 
 	/* get an inquiry */
-	diDoCMDTimeout(DI_CMD_INQUIRY, 0, sizeof(resp), &resp, sizeof(resp), DI_TIMEOUT_PRESENCE_US);
+	diDoCMDTimeout(DI_CMD_INQUIRY, 0, sizeof(H_DIInquiryResp), &H_DIInquiryResp, sizeof(H_DIInquiryResp), DI_TIMEOUT_PRESENCE_US);
 	if (diStopping)
 		return;
 
-	log_printf("Drive date: (MM/DD/YYYY) %02x/%02x/%04x\r\n", (resp.date & 0x0000ff00) >> 8, resp.date & 0x000000ff, (resp.date & 0xffff0000) >> 16);
+	log_printf("Drive date: (MM/DD/YYYY) %02x/%02x/%04x\r\n", (H_DIInquiryResp.date & 0x0000ff00) >> 8, H_DIInquiryResp.date & 0x000000ff, (H_DIInquiryResp.date & 0xffff0000) >> 16);
 	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII)
-		log_printf("Drive type: %s\r\n", dateToRevWii(resp.date));
-	driveDate = resp.date;
+		log_printf("Drive type: %s\r\n", dateToRevWii(H_DIInquiryResp.date));
+	driveDate = H_DIInquiryResp.date;
 
 	if (diWaitForStatus("init reset", &rawStatus)) {
 		if (diStopping)
