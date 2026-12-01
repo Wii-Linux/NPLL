@@ -1210,7 +1210,7 @@ out:
 		log_puts("Detected Ironic emulator");
 	}
 	/*
-	 * The stock boot chain under Ironic seems to leave MEM_RANKSET=1, which
+	 * The stock boot chain under Ironic seems to leave MEM_RANKSEL=1, which
 	 * normally indicates 128MiB MEM2 on real hardware, but here it does not
 	 * in fact mean this, and trying to use upper addresses will fail.
 	 */
