@@ -9,6 +9,7 @@
  *   - https://github.com/koopthekoopa/wii-ipl/blob/f4c09f4001c5a0b9af734ad1e3f80a54c5e5723c/libs/RVL_SDK/src/os/OS.c#L197
  *   - https://github.com/emukidid/swiss-gc/blob/a6d22a02fe833719994cc1e41eeb426e4d01615a/cube/swiss/source/gui/info.c#L123
  *   - https://github.com/emukidid/swiss-gc/blob/a6d22a02fe833719994cc1e41eeb426e4d01615a/cube/swiss/source/devices/dvd/deviceHandler-DVD.c#L544
+ *   - https://github.com/RedBeesRGD/spout/blob/main/include/console_info.h#L103
  *   - My own testing
  */
 
@@ -56,6 +57,7 @@ extern struct diInquiryResponse H_DIInquiryResp;
  * RVL_SDK treats this as retail.
  */
 #define DVD_DEVCODE_RVT_R           0x0003
+#define DVD_DEVCODE_DDH             0x0100
 /*
  * Swiss differentiates them via DolphinOS development console bit in lowmem...
  * that comes from the IPL, not hardware... is there some way to tell the
