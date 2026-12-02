@@ -113,6 +113,10 @@ static int rtcEXIProbe(struct exi_device *dev) {
 		memcpy(H_ConsoleInfo.gcn.iplRev, ipl + 0x55, len);
 		H_ConsoleInfo.gcn.iplRev[len] = '\0';
 	}
+	else
+		H_ConsoleInfo.gcn.iplRev = NULL;
+
+	H_SetVarEv(VAREV_IPL_ROM);
 
 	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII_U)
 		H_RTCWriteReg(RTC_CONTROL1, H_RTCReadReg(RTC_CONTROL1) | RTC_CONTROL1_4COUNT_EN);

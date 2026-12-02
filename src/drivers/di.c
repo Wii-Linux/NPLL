@@ -1132,6 +1132,7 @@ static void diInit(void) {
 	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII)
 		log_printf("Drive type: %s\r\n", dateToRevWii(H_DIInquiryResp.date));
 	driveDate = H_DIInquiryResp.date;
+	H_SetVarEv(VAREV_DI_DEVCODE);
 
 	if (diWaitForStatus("init reset", &rawStatus)) {
 		if (diStopping)

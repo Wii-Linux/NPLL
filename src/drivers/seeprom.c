@@ -123,6 +123,7 @@ static void eepInit(void) {
 		EEP_WORDS_LT : EEP_WORDS_HW;
 
 	eepRead((u16 *)&H_SEEPROMContents, 0, numWords);
+	H_SetVarEv(VAREV_SEEPROM_CONSOLETYPE);
 	eepDrv.state = DRIVER_STATE_READY;
 }
 

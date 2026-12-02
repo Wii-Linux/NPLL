@@ -74,12 +74,12 @@ void __attribute__((noreturn)) init(void) {
 	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE) {
 		M_ScrapeMIConfig();
 		H_ConsoleInfo.gcn.variant = H_MEM1Size == MEM1_SIZE_TDEV ?
-			GCN_VARIANT_DEV_48M : H_MEM1Size == MEM1_SIZE_GCN ?
-			GCN_VARIANT_RETAIL : GCN_VARIANT_UNKNOWN;
+			GCN_VARIANT_ANY_48M : H_MEM1Size == MEM1_SIZE_GCN ?
+			GCN_VARIANT_ANY_24M : GCN_VARIANT_UNKNOWN;
 
-		_log_puts((H_ConsoleInfo.gcn.variant == GCN_VARIANT_DEV_48M) ?
-			"Detected hardware: Nintendo GameCube (GDEV/GBOX/TDEV)" : H_ConsoleInfo.gcn.variant == GCN_VARIANT_RETAIL ?
-			"Detected hardware: Nintendo GameCube" : "Detected hardware: Nintendo GameCube (unknown)");
+		_log_puts((H_ConsoleInfo.gcn.variant == GCN_VARIANT_ANY_48M) ?
+			"Detected hardware: Nintendo GameCube (GDEV/GBOX/TDEV)" : H_ConsoleInfo.gcn.variant == GCN_VARIANT_ANY_24M ?
+			"Detected hardware: Nintendo GameCube (DOL-001/DOL-101/NR Reader/NPDP Reader)" : "Detected hardware: Nintendo GameCube (unknown)");
 		T_Init();
 		CPU_Init();
 		H_InitGameCube();
@@ -101,8 +101,7 @@ detectedWii:
 		M_ScrapeMIConfig();
 		/* Pessimistic guess; once we perms in AHBPROT we can extract it from the DDR controller */
 		H_MEM2Size = MEM2_SIZE_WII;
-		/* complete guess */
-		H_ConsoleInfo.wii.variant = WII_VARIANT_RETAIL;
+		H_ConsoleInfo.wii.variant = (hw_version & 0xf0) == 0x20 ? WII_VARIANT_ANY_BW : WII_VARIANT_ANY_HW;
 		T_Init();
 		CPU_Init();
 		H_InitWii();
@@ -119,8 +118,8 @@ detectedWii:
 		H_MEM2Size = MEM2_SIZE_WIIU;
 		H_ConsoleInfo.hlwdRev = hw_version;
 		H_ConsoleInfo.latteRev = lt_chiprevid;
-		/* complete guess */
-		H_ConsoleInfo.wiiu.variant = WII_U_VARIANT_RETAIL;
+		/* we don't detect Wii U stuff yet, just assume retail */
+		H_ConsoleInfo.wiiu.variant = WII_U_VARIANT_ANY_RETAIL;
 		L_MoveToWiiUMEM2();
 		_log_puts("Detected hardware: Nintendo Wii U (native)");
 		T_Init();
@@ -140,6 +139,8 @@ detectedWii:
 
 void __attribute__((noreturn)) I_InitCommon(void) {
 	TRACE();
+	/* we must have figured it out by now */
+	H_SetVarEv(VAREV_MEMCTL);
 	O_DebugInit();
 	E_Init();
 	IRQ_Init();

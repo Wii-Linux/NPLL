@@ -1215,7 +1215,7 @@ out:
 	 * in fact mean this, and trying to use upper addresses will fail.
 	 */
 	else if (HW_MEM_RANKSEL == 1 && H_ConsoleInfo.emu != EMU_TYPE_IRONIC) {
-		H_ConsoleInfo.wii.variant = WII_VARIANT_DEV_128M;
+		H_ConsoleInfo.wii.variant = WII_VARIANT_ANY_128M;
 		log_puts("Detected Nintendo Wii NDEV/RVT-H (128 MiB MEM2)");
 	}
 
@@ -1227,7 +1227,7 @@ out:
 		sync();
 		H_MEM2Size = MEM2_SIZE_VWII;
 	}
-	else if (H_ConsoleInfo.wii.variant == WII_VARIANT_DEV_128M && H_ConsoleInfo.emu != EMU_TYPE_IRONIC)
+	else if (H_ConsoleInfo.wii.variant == WII_VARIANT_ANY_128M && H_ConsoleInfo.emu != EMU_TYPE_IRONIC)
 		H_MEM2Size = MEM2_SIZE_NDEV;
 
 	MINI_BOOT_MAGIC_PTR = 0;

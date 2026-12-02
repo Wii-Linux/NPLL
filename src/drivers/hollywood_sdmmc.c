@@ -288,6 +288,10 @@ static void sdmmcInitHost(void *arg) {
 	log_printf("mmc_init (SDHCI%d) success\r\n", i);
 
 	sdmmcRegisterBlock(&sdmmcBdev[sdhcToBdevIdx[i]], bdevNames[sdhcToBdevIdx[i]]);
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U && i == 2) {
+		H_ConsoleInfo.wiiu.eMMCSize = sdmmcBdev[sdhcToBdevIdx[i]].size;
+		H_SetVarEv(VAREV_EMMC_SIZE);
+	}
 	sdmmcRegistered[sdhcToBdevIdx[i]] = true;
 
 done:

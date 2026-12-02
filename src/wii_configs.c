@@ -3,6 +3,7 @@
  *
  * Copyright (C) 2026 Techflash
  */
+#include "npll/console.h"
 #define MODULE "wii-configs"
 #include <errno.h>
 #include <stdlib.h>
@@ -151,6 +152,12 @@ int WC_GetVideoMode(const void *settings, size_t settingsLength,
 	return 0;
 }
 
+int WC_GetModel(const void *settings, size_t settingsLength) {
+	int ret = WC_GetSetting(settings, settingsLength, "MODEL", H_ConsoleInfo.wii.settingTxtModel, sizeof(H_ConsoleInfo.wii.settingTxtModel));
+	H_SetVarEv(VAREV_SFFS_SETTINGTXT);
+	return ret;
+}
+
 int WC_ReadFile(const char *path, size_t maxSize, void **data, size_t *length) {
 	int fd = FS_Open(path);
 	ssize_t size, got;
@@ -205,6 +212,10 @@ void WC_LoadFromSFFS(void) {
 		ret = H_VISetModeTier(VI_MODE_CHOICE_SYS, mode);
 	if (ret)
 		log_printf("System video mode selection failed: %d\r\n", ret);
+	ret = WC_GetModel(settings, settingsLength);
+	if (ret)
+		log_printf("Getting model identifier failed: %d\r\n", ret);
+
 
 	free(settings);
 	free(sysconf);
