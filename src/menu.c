@@ -80,12 +80,13 @@ static void rootMenuEjectDiscCB(struct menuEntry *dummy) {
 }
 
 
-static struct menuEntry memTrainEntry = { .name = "MEM1 Suspend Training", .selected = UI_SwitchCB, .data = { (uintptr_t)&UI_MemTrainMenu } };
 static struct menuEntry ejectDiscEntry = { .name = "Eject Disc", .selected = rootMenuEjectDiscCB };
 static struct menuEntry rebootEntry = { .name = "Reboot", .selected = rootMenuRebootCB };
 static struct menuEntry shutdownEntry = { .name = "Shutdown", .selected = rootMenuShutdownCB };
 static struct menuEntry retToLdrEntry = { .name = "Exit to Loader", .selected = rootMenuRetToLdrCB };
 static struct menuEntry sysInfoEntry = { .name = "System Information", .selected = UI_SwitchCB, .data = { (uintptr_t)&UI_SysInfoMenu } };
+
+static struct menuEntry toolsEntry = { .name = "Tools", .selected = UI_SwitchCB, .data = { (uintptr_t)&UI_ToolsMenu } };
 
 static struct menuEntry *rootMenuEntries[6] = {
 	&sysInfoEntry,
@@ -106,9 +107,7 @@ static void rootMenuInit(struct menu *m) {
 	if (H_PlatOps->exit)
 		m->entries[idx++] = &retToLdrEntry;
 
-	/* needs Hollywood/Bollywood power management and our MINI */
-	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII && H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII)
-		m->entries[idx++] = &memTrainEntry;
+	m->entries[idx++] = &toolsEntry;
 
 	m->numEntries = idx;
 }
@@ -150,7 +149,7 @@ static void selectCurrentEntry(void) {
 	 */
 	if (D_Initializing) {
 		e = curMenu->entries[selected];
-		if (e == &sysInfoEntry || e->selected == UI_UpLevel)
+		if (e == &sysInfoEntry || e == &toolsEntry || e->selected == UI_UpLevel)
 			e->selected(e);
 		else
 			log_puts("Drivers are still initializing, try again shortly");

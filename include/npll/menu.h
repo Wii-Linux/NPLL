@@ -71,5 +71,6 @@ extern void UI_AddPart(struct partition *part);
 extern void UI_DelPart(struct partition *part);
 
 extern struct menu UI_SysInfoMenu;
+extern struct menu UI_ToolsMenu;
 
 #endif /* _MENU_H */
