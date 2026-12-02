@@ -41,12 +41,12 @@ struct seeprom H_SEEPROMContents;
 /* start + opcode + addr + data */
 #define EEP_WRITE_TX_LEN 27
 
-#define EEP_START BIT(11)
-#define EEP_OPCODE_SHIFT 9
-#define EEP_EXT_OP_SHIFT 7
+#define EEP_START BIT(10)
+#define EEP_OPCODE_SHIFT 8
+#define EEP_EXT_OP_SHIFT 6
 #define EEP_ADDR_SHIFT 0
 
-#define EEP_MK_OP(x) ((x) << EEP_OPCODE_SHIFT)
+#define EEP_MK_OP(x) (EEP_START | ((x) << EEP_OPCODE_SHIFT))
 #define EEP_MK_EXT_OP(x) (EEP_OP_EXT | ((x) << EEP_EXT_OP_SHIFT))
 
 /* main opcodes */
@@ -89,7 +89,7 @@ static u16 eepSPIRead(uint numBits) {
 		eepDelay();
 		HW_GPIOB_OUT &= ~GPIO_EEP_CLK;
 		eepDelay();
-		ret |= !!(HW_GPIOB_OUT & GPIO_EEP_MISO);
+		ret |= !!(HW_GPIOB_IN & GPIO_EEP_MISO);
 	}
 
 	return ret;
@@ -101,7 +101,7 @@ static u16 eepReadWord(u8 offset) {
 	HW_GPIOB_OUT |= GPIO_EEP_CS;
 	eepSPIWrite(EEP_OP_READ | offset, EEP_STD_TX_LEN);
 	ret = eepSPIRead(EEP_READ_RX_LEN);
-	HW_GPIOB_OUT &= GPIO_EEP_CS;
+	HW_GPIOB_OUT &= ~GPIO_EEP_CS;
 	eepDelay();
 
 	return ret;
