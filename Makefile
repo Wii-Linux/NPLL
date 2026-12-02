@@ -171,7 +171,7 @@ SOURCE  += drivers/hollywood_nand.c drivers/hollywood_sdmmc.c drivers/sdgecko.c 
 # Input Drivers
 SOURCE  += drivers/hollywood_gpio.c drivers/si.c drivers/reset_switch.c drivers/usb_hid.c drivers/usb_bluetooth.c drivers/wiiu_smc.c
 # Misc Drivers
-SOURCE  += drivers/hollywood_aes.c drivers/hollywood_sha1.c drivers/hollywood_otp.c
+SOURCE  += drivers/hollywood_aes.c drivers/hollywood_sha1.c drivers/hollywood_otp.c drivers/seeprom.c
 # Filesystems
 SOURCE  += fs/sffs.c fs/iso9660.c fs/ext4.c fs/wfs.c fs/scfm.c
 FAT_SOURCE := fs/fat/ff.c fs/fat/ffsystem.c fs/fat/ffunicode.c fs/fat/diskio.c fs/fat/glue.c
