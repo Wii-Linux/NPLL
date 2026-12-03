@@ -157,6 +157,6 @@ struct __attribute__((packed)) gpt {
 	u32 entryArrayCRC32;
 };
 
-void P_ProbePartitions(struct blockDevice *bdev);
+extern void P_ProbePartitions(struct blockDevice *bdev);
 
 #endif /* _PARTITION_H */

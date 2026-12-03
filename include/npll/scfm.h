@@ -20,16 +20,16 @@
  * The caller must have the SLC SFFS mounted and must call this before the MLC
  * WFS is used. Returns 0 on success, negative errno otherwise.
  */
-int S_SCFMLoadFile(const char *path);
+extern int S_SCFMLoadFile(const char *path);
 
 /* Drop the overlay and free the resident metadata + captured layout. */
-void S_SCFMClear(void);
+extern void S_SCFMClear(void);
 
 /* Whether an SCFM overlay is currently installed. */
-bool S_SCFMActive(void);
+extern bool S_SCFMActive(void);
 
 /* Whether the region covering device byte offset `off` is SCFM-cached (live). */
-bool S_SCFMCached(u64 off);
+extern bool S_SCFMCached(u64 off);
 
 /*
  * Read `len` bytes at device byte offset `off` from `bdev`, transparently
@@ -37,6 +37,6 @@ bool S_SCFMCached(u64 off);
  * multiples of 512. With no overlay installed this is a plain block read.
  * Returns bytes read, or negative errno.
  */
-ssize_t S_SCFMReadMLC(struct blockDevice *bdev, void *buf, u64 off, size_t len);
+extern ssize_t S_SCFMReadMLC(struct blockDevice *bdev, void *buf, u64 off, size_t len);
 
 #endif /* _SCFM_H */

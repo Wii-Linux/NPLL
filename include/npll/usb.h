@@ -175,8 +175,7 @@ extern int USB_ResidentInArm(struct usbDevice *dev, struct usbEndpoint *ep, u32 
 extern int USB_ResidentInPoll(struct usbDevice *dev, struct usbEndpoint *ep, void *data, u32 length, u32 *actual);
 extern void USB_ResidentInStop(struct usbDevice *dev, struct usbEndpoint *ep);
 extern int USB_ClearHalt(struct usbDevice *dev, struct usbEndpoint *ep);
-extern int USB_EnumerateChild(struct usbDevice *parent, uint port,
-	enum usbSpeed speed, struct usbDevice **child);
+extern int USB_EnumerateChild(struct usbDevice *parent, uint port, enum usbSpeed speed, struct usbDevice **child);
 extern void USB_DisconnectDevice(struct usbDevice *dev);
 
 #endif /* _NPLL_USB_H */

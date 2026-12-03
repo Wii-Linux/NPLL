@@ -10,16 +10,16 @@
 #ifndef _CTYPE_H
 #define _CTYPE_H
 
-int isdigit(int ch);
-int isxdigit(int ch);
-int islower(int ch);
-int isupper(int ch);
-int isalpha(int ch);
-int isalnum(int ch);
-int isblank(int ch);
-int isspace(int ch);
-int ispunct(int ch);
-int toupper(int ch);
-int tolower(int ch);
+extern int isdigit(int ch);
+extern int isxdigit(int ch);
+extern int islower(int ch);
+extern int isupper(int ch);
+extern int isalpha(int ch);
+extern int isalnum(int ch);
+extern int isblank(int ch);
+extern int isspace(int ch);
+extern int ispunct(int ch);
+extern int toupper(int ch);
+extern int tolower(int ch);
 
 #endif /* _CTYPE_H */

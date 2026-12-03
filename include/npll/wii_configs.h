@@ -1,4 +1,9 @@
-/* NPLL - Wii system configuration. Copyright (C) 2026 Techflash */
+/*
+ * NPLL - Wii system configuration
+ *
+ * Copyright (C) 2026 Techflash
+ */
+
 #ifndef _WII_CONFIGS_H
 #define _WII_CONFIGS_H
 
@@ -20,13 +25,12 @@ struct wcValue {
 	size_t length;
 };
 
-int WC_Find(const void *data, size_t length, const char *name, struct wcValue *value);
+extern int WC_Find(const void *data, size_t length, const char *name, struct wcValue *value);
 /* Decode encrypted setting.txt and copy a NUL-terminated value. */
-int WC_GetSetting(const void *data, size_t length, const char *name, char *out, size_t capacity);
-int WC_GetVideoMode(const void *settings, size_t settingsLength,
-	const void *sysconf, size_t sysconfLength, enum viMode *mode);
+extern int WC_GetSetting(const void *data, size_t length, const char *name, char *out, size_t capacity);
+extern int WC_GetVideoMode(const void *settings, size_t settingsLength, const void *sysconf, size_t sysconfLength, enum viMode *mode);
 /* Read from the currently mounted Wii SFFS; caller owns the returned buffer. */
-int WC_ReadFile(const char *path, size_t maxSize, void **data, size_t *length);
-void WC_LoadFromSFFS(void);
+extern int WC_ReadFile(const char *path, size_t maxSize, void **data, size_t *length);
+extern void WC_LoadFromSFFS(void);
 
 #endif
