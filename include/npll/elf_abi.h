@@ -508,7 +508,7 @@ extern Elf32_Dyn	_DYNAMIC[];
 #define DF_STATIC_TLS	0x10		/* Static thread local storage */
 
 /* Standard ELF hashing function */
-unsigned long elf_hash(const unsigned char *name);
+unsigned long __attribute__((pure)) elf_hash(const unsigned char *name);
 
 #define ELF_TARG_VER	1	/* The ver for which this code is intended */
 
