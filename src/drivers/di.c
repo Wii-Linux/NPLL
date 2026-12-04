@@ -112,6 +112,8 @@
 #define DI_ERROR_CONFIG_OUT_OF_PER   0x052402
 /* TODO: find a real source for this; found this in CleanRip's driver but unnamed */
 #define DI_ERROR_NORMAL_READ_ON_DVDR 0x053000
+/* DeltaResero found this trying during DI_CMD_READ_PHYSINFO w/ an NROM */
+#define DI_ERROR_READ_PINF_ON_NROM   0x053100
 #define DI_ERROR_END_OF_USER_AREA    0x056300
 #define DI_ERROR_MEDIA_CHANGED       0x062800
 #define DI_ERROR_MEDIUM_REMOVAL_REQ  0x0b5a01
@@ -414,6 +416,7 @@ static const char *diStatusErrToStr(u32 error) {
 	case DI_ERROR_ILLEGAL_AUDIO_CMD: return "Illegal Audio Command";
 	case DI_ERROR_CONFIG_OUT_OF_PER: return "Config Out Of Period";
 	case DI_ERROR_NORMAL_READ_ON_DVDR: return "Normal Read on DVD-R";
+	case DI_ERROR_READ_PINF_ON_NROM: return "Read Physical Format Info on NROM";
 	case DI_ERROR_END_OF_USER_AREA: return "End Of User Area On Track";
 	case DI_ERROR_MEDIA_CHANGED: return "Media Changed";
 	case DI_ERROR_MEDIUM_REMOVAL_REQ: return "Operator Medium Removal Request";
