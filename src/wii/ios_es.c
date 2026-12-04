@@ -45,9 +45,11 @@ int ES_Init(void) {
 
 		/* make sure the path we're going to use with ABN works */
 		iosVer = (u64)H_ConsoleInfo.wii.bootIOS | TITLE_ID_IOS;
+		/* poison the output: ret=0 with it untouched/implausible means we read someone else's reply */
+		num_tikviews = 0xdeadbeef;
 		ret = ES_GetTikViewsCount(iosVer, &num_tikviews);
 		log_printf("ES_GetTikViewsCount ret=%d, num=%u\r\n", ret, num_tikviews);
-		if (ret != 0)
+		if (ret != 0 || num_tikviews == 0 || num_tikviews > (sizeof(tikviews) / sizeof(tikviews[0])))
 			goto failed;
 		ret = ES_GetTikViews(iosVer, tikviews, num_tikviews);
 		log_printf("ES_GetTikViews ret=%d\r\n", ret);

@@ -232,7 +232,8 @@ static void armbootnow(void) {
 		retries--;
 		mdelay(20);
 
-		if (ES_GetTikViewsCount(titleID, &num_tikviews)) {
+		num_tikviews = 0xdeadbeef;
+		if (ES_GetTikViewsCount(titleID, &num_tikviews) || !num_tikviews || num_tikviews > (sizeof(tikviews) / sizeof(tikviews[0]))) {
 			if (!retries)
 				panic("ES_GetTikViewsCount failed");
 			else {
@@ -242,8 +243,6 @@ static void armbootnow(void) {
 			}
 		}
 		log_printf("Number of tikviews for IOS%d: %d\r\n", iosVer, num_tikviews);
-		if (num_tikviews > 4)
-			panic("too many tikviews");
 
 		if (ES_GetTikViews(titleID, tikviews, num_tikviews)) {
 			if (!retries)
