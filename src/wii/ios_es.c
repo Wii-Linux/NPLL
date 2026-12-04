@@ -49,12 +49,14 @@ int ES_Init(void) {
 		num_tikviews = 0xdeadbeef;
 		ret = ES_GetTikViewsCount(iosVer, &num_tikviews);
 		log_printf("ES_GetTikViewsCount ret=%d, num=%u\r\n", ret, num_tikviews);
-		if (ret != 0 || num_tikviews == 0 || num_tikviews > (sizeof(tikviews) / sizeof(tikviews[0])))
+		if (ret != 0 || num_tikviews == 0xdeadbeef)
 			goto failed;
-		ret = ES_GetTikViews(iosVer, tikviews, num_tikviews);
-		log_printf("ES_GetTikViews ret=%d\r\n", ret);
-		if (ret != 0)
-			goto failed;
+		if (num_tikviews > 0 && num_tikviews <= (sizeof(tikviews) / sizeof(tikviews[0]))) {
+			ret = ES_GetTikViews(iosVer, tikviews, num_tikviews);
+			log_printf("ES_GetTikViews ret=%d\r\n", ret);
+			if (ret != 0)
+				goto failed;
+		}
 
 		/* success! */
 		H_ConsoleInfo.wii.bootTitleID = titleID;
