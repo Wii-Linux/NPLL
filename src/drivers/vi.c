@@ -43,6 +43,7 @@ static REGISTER_DRIVER(viDrv);
 static u32 *rgbFb;
 static u16 *xfb;
 static u32 viDIBak[4];
+static bool viWasUp;
 
 struct viRegs {
 	u16 vtr;
@@ -1197,6 +1198,7 @@ static void viDrvInit(void) {
 		return;
 	}
 	viInitialized = true;
+	viWasUp = true;
 	V_Register(&viVidInfo);
 	log_printf("Chose video mode: %s (requested %s)\r\n", H_VIMode, viModeToStr(desired));
 	viDrv.state = DRIVER_STATE_READY;
@@ -1205,6 +1207,34 @@ static void viDrvInit(void) {
 void H_VIDisable(void) {
 	regs->dcr &= (u16)~VI_DCR_ENB;
 	sync();
+}
+
+void H_VIBlack(void) {
+	u32 vtr, acv, vto, vte, prbO, psbO, prbE, psbE;
+
+	if (!viWasUp)
+		return;
+
+	vtr = regs->vtr;
+	acv = (vtr & VI_VTR_ACV) >> VI_VTR_ACV_SHIFT;
+	if (!acv)
+		return; /* already black */
+
+	vto = regs->vto;
+	vte = regs->vte;
+	prbO = (vto >> VI_VTO_PRB_SHIFT) & 0xffff;
+	psbO = (vto >> VI_VTO_PSB_SHIFT) & 0xffff;
+	prbE = (vte >> VI_VTE_PRB_SHIFT) & 0xffff;
+	psbE = (vte >> VI_VTE_PSB_SHIFT) & 0xffff;
+
+	prbO = (prbO + 2 * acv - 2) & 0xffff;
+	prbE = (prbE + 2 * acv - 2) & 0xffff;
+	psbO = (psbO + 2) & 0xffff;
+	psbE = (psbE + 2) & 0xffff;
+
+	regs->vtr = (u16)(vtr & VI_VTR_EQU);
+	regs->vto = (psbO << VI_VTO_PSB_SHIFT) | (prbO << VI_VTO_PRB_SHIFT);
+	regs->vte = (psbE << VI_VTE_PSB_SHIFT) | (prbE << VI_VTE_PRB_SHIFT);
 }
 
 static void viDrvCleanup(void) {

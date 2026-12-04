@@ -12,6 +12,7 @@
 #include <npll/cpu.h>
 #include <npll/dol.h>
 #include <npll/elf.h>
+#include <npll/flipper/vi.h>
 #include <npll/fs.h>
 #include <npll/log.h>
 #include <npll/utils.h>
@@ -152,6 +153,7 @@ int DOL_LoadFile(int fd) {
 
 	FS_Close(fd);
 
+	H_VIBlack();
 	ELF_EnterGeneric(virtToPhys(entry));
 	__builtin_unreachable();
 

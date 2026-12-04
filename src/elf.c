@@ -13,6 +13,7 @@
 #include <npll/cpu.h>
 #include <npll/elf_abi.h>
 #include <npll/elf.h>
+#include <npll/flipper/vi.h>
 #include <npll/fs.h>
 #include <npll/irq.h>
 #include <npll/thread.h>
@@ -212,6 +213,7 @@ static void genericEntryThread(void *entry) {
 		H_PreEntryHook();
 	CPU_DCacheFlushAll();
 	IRQ_Shutdown();
+	H_VIBlack();
 	ELF_DoEntry(0, 0, 0, entry, false);
 }
 
@@ -480,10 +482,12 @@ static int _elfLoadFile(int fd, const void *dtb, const void *initrd, u32 initrdS
 
 		ELF_InstallLinuxData(entry, initrd, initrdSize, cmdline, cmdlineFlags);
 		log_printf("ELF: entering Linux at %08x with DTB %08x\r\n", entry, dtbPhys);
+		H_VIBlack();
 		ELF_DoEntry(dtbPhys, entry, 0, (void *)(uintptr_t)entry, true);
 	} else {
 		u32 entry = (u32)(uintptr_t)virtToPhys((uintptr_t)ehdr.e_entry);
 		ELF_InstallLinuxData(entry, initrd, initrdSize, cmdline, cmdlineFlags);
+		H_VIBlack();
 		ELF_DoEntry(0, 0, 0, virtToPhys((uintptr_t)ehdr.e_entry), false);
 	}
 

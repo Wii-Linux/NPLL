@@ -725,6 +725,7 @@ static void __attribute__((noreturn)) wiiExitThread(void *data) {
 
 	/* IOS is reloaded and ready, hand off to the stub! */
 	log_puts("Handing off to stub...");
+	H_VIBlack();
 	stub = (void (*)(void))(MEM1_CACHED_BASE + 0x1800);
 	stub();
 	__builtin_unreachable();
@@ -784,6 +785,7 @@ static void __attribute__((noreturn)) channelBootThread(void *data) {
 			continue;
 		}
 
+		H_VIBlack();
 		ES_LaunchTitle(titleID, &tikviews[0]);
 		break;
 	}

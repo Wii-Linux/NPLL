@@ -43,6 +43,7 @@ static __attribute__((noreturn)) void gamecubeExit(void) {
 
 	IRQ_Disable();
 	H_PrepareForExecEntry();
+	H_VIBlack();
 	stub = (void (*)(void))(MEM1_CACHED_BASE + 0x1800);
 	stub();
 	__builtin_unreachable();
