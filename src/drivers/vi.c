@@ -368,13 +368,17 @@ static bool viModeIsPAL60(void) {
 	}
 }
 
-static void viSetXFB(void *xfbAddr) {
+static void viSetXFBMode(void *xfbAddr, bool progressive) {
 	u32 fb = (u32)(uintptr_t)virtToPhys(xfbAddr); /* physical addr */
 
 	regs->tfbl = (fb >> 5) | VI_FB_POB;
-	if (!viModeIsProgressive())
+	if (!progressive)
 		fb += 2 * 640; // 640 pixels == 1 line
 	regs->bfbl = (fb >> 5) | VI_FB_POB;
+}
+
+static void viSetXFB(void *xfbAddr) {
+	viSetXFBMode(xfbAddr, viModeIsProgressive());
 }
 
 static int viCalcHorzTimings(u16 width, u16 maxActiveWidth, u16 A, u8 B, u16 C, u16 D, u8 f, u16 g) {
@@ -652,6 +656,54 @@ static int viNTSC525ProgCalcTimings(uint width, uint height) {
 	return 0;
 }
 
+/*
+ * Write the vertical timing registers.  Like the SDK's setVerticalRegs(), a
+ * blanked picture is done by zeroing ACV and pushing the pre-blanking out, which
+ * keeps the sync signal alive.
+ */
+static void viWriteVertical(bool black) {
+	u32 acv = timings.acv, prbO = timings.prbOdd, psbO = timings.psbOdd;
+	u32 prbE = timings.prbEven, psbE = timings.psbEven;
+
+	if (black) {
+		prbO = (prbO + 2 * acv - 2) & 0xffff;
+		prbE = (prbE + 2 * acv - 2) & 0xffff;
+		psbO = (psbO + 2) & 0xffff;
+		psbE = (psbE + 2) & 0xffff;
+		acv = 0;
+	}
+
+	regs->vtr = (u16)(((u16)timings.equ << VI_VTR_EQU_SHIFT) | ((u16)acv << VI_VTR_ACV_SHIFT));
+	regs->vto = (prbO << VI_VTO_PRB_SHIFT) | (psbO << VI_VTO_PSB_SHIFT);
+	regs->vte = (prbE << VI_VTE_PRB_SHIFT) | (psbE << VI_VTE_PSB_SHIFT);
+}
+
+/* Blank whatever is currently being output, without touching sync. */
+static void viBlackRegs(void) {
+	u32 vtr, acv, vto, vte, prbO, psbO, prbE, psbE;
+
+	vtr = regs->vtr;
+	acv = (vtr & VI_VTR_ACV) >> VI_VTR_ACV_SHIFT;
+	if (!acv)
+		return; /* already black */
+
+	vto = regs->vto;
+	vte = regs->vte;
+	prbO = (vto >> VI_VTO_PRB_SHIFT) & 0xffff;
+	psbO = (vto >> VI_VTO_PSB_SHIFT) & 0xffff;
+	prbE = (vte >> VI_VTE_PRB_SHIFT) & 0xffff;
+	psbE = (vte >> VI_VTE_PSB_SHIFT) & 0xffff;
+
+	prbO = (prbO + 2 * acv - 2) & 0xffff;
+	prbE = (prbE + 2 * acv - 2) & 0xffff;
+	psbO = (psbO + 2) & 0xffff;
+	psbE = (psbE + 2) & 0xffff;
+
+	regs->vtr = (u16)(vtr & VI_VTR_EQU);
+	regs->vto = (psbO << VI_VTO_PSB_SHIFT) | (prbO << VI_VTO_PRB_SHIFT);
+	regs->vte = (psbE << VI_VTE_PSB_SHIFT) | (prbE << VI_VTE_PRB_SHIFT);
+}
+
 enum viInitResult {
 	/* The desired mode was applied */
 	VI_INIT_RESULT_SUCCESS,
@@ -662,9 +714,10 @@ enum viInitResult {
 	VI_INIT_RESULT_FALLBACK
 };
 
-static enum viInitResult viInit(enum viMode mode) {
+static enum viInitResult viInit(enum viMode mode, bool *didReset) {
 	uint xres = 640, yres = 480, std, ppl, i;
-	bool hasComponentCable;
+	bool hasComponentCable, reset;
+	u16 clk;
 	enum viInitResult ret = VI_INIT_RESULT_SUCCESS;
 	static const u16 dcrVals[VI_MODE_MAX] = {
 		/* NTSC 480i  */ VI_DCR_FMT_NTSC,
@@ -678,10 +731,6 @@ static enum viInitResult viInit(enum viMode mode) {
 		0x1AE771F0, 0x0DB4A574, 0x00C1188E, 0xC4C0CBE2,
 		0xFCECDECF, 0x13130F08, 0x00080C0F,
 	};
-
-	regs->dcr = VI_DCR_RST;
-	udelay(2);
-	regs->dcr = 0;
 
 	hasComponentCable = !!(regs->visel & 1);
 	/* if not component, downgrade to interlaced mode */
@@ -702,6 +751,18 @@ static enum viInitResult viInit(enum viMode mode) {
 		}
 	}
 	videoMode = mode;
+	clk = viModeIsProgressive() ? VI_VICLK_54MHZ : VI_VICLK_27MHZ;
+
+	/* only kill it if we really have to */
+	reset = !(regs->dcr & VI_DCR_ENB) ||
+		(regs->dcr & (VI_DCR_FMT | VI_DCR_NIN)) != dcrVals[mode] ||
+		regs->viclk != clk;
+	*didReset = reset;
+	if (reset) {
+		regs->dcr = VI_DCR_RST;
+		udelay(2);
+		regs->dcr = 0;
+	}
 
 	if (viModeIsProgressive())
 		viNTSC525ProgCalcTimings(xres, yres);
@@ -714,17 +775,17 @@ static enum viInitResult viInit(enum viMode mode) {
 			viNTSC525CalcTimings(xres, yres);
 	}
 
-	/* Keep scanout disabled until the XFB has been allocated and cleared. */
-	regs->dcr = dcrVals[mode];
-	regs->vtr = (u16)(((u16)timings.equ << VI_VTR_EQU_SHIFT) | ((u16)timings.acv << VI_VTR_ACV_SHIFT));
+	/* After a reset, keep scanout disabled until the XFB has been cleared. */
+	if (reset)
+		regs->dcr = dcrVals[mode];
 	regs->htr0 = ((u32)timings.hcs << VI_HTR0_HCS_SHIFT) |
 		((u32)timings.hce << VI_HTR0_HCE_SHIFT) |
 		((u32)timings.hlw << VI_HTR0_HLW_SHIFT);
 	regs->htr1 = ((u32)timings.hbs << VI_HTR1_HBS_SHIFT) |
 		((u32)timings.hbe << VI_HTR1_HBE_SHIFT) |
 		((u32)timings.hsy << VI_HTR1_HSY_SHIFT);
-	regs->vto = ((u32)timings.prbOdd << VI_VTO_PRB_SHIFT) | ((u32)timings.psbOdd << VI_VTO_PSB_SHIFT);
-	regs->vte = ((u32)timings.prbEven << VI_VTE_PRB_SHIFT) | ((u32)timings.psbEven << VI_VTE_PSB_SHIFT);
+	/* stay blanked until viApplyMode() has finished setting everything up */
+	viWriteVertical(true);
 	regs->bboi = ((u32)timings.bs1 << VI_BBOI_BS1_SHIFT) |
 		((u32)timings.be1 << VI_BBOI_BE1_SHIFT) |
 		((u32)timings.bs3 << VI_BBOI_BS3_SHIFT) |
@@ -754,7 +815,7 @@ static enum viInitResult viInit(enum viMode mode) {
 	regs->aa = 0x00ff0000u;
 
 	/* clock */
-	regs->viclk = viModeIsProgressive() ? VI_VICLK_54MHZ : VI_VICLK_27MHZ;
+	regs->viclk = clk;
 
 	/* borders for DEBUG mode encoder, not used in retail consoles */
 	regs->hbe = 0;
@@ -847,6 +908,19 @@ static int viAVEGetVideoFormat(u8 *out) {
 
 	*out &= AVE_VID_OUT_CFG_FMT;
 	return error;
+}
+
+/* Is the AVE already outputting the format/cable type we want? */
+static bool viAVEMatches(bool usingComponent) {
+	u8 cfg, want;
+
+	if (viAVEIn8(AVE_VID_OUT_CFG, &cfg))
+		return false;
+
+	want = viModeIsPAL() ? AVE_VID_OUT_CFG_FMT_PAL : AVE_VID_OUT_CFG_FMT_NTSC;
+	if (usingComponent)
+		want |= AVE_VID_OUT_CFG_YUV_EN;
+	return (cfg & (AVE_VID_OUT_CFG_YUV_EN | AVE_VID_OUT_CFG_FMT)) == want;
 }
 
 static int viAVESetup(bool usingComponent) {
@@ -1083,7 +1157,7 @@ static int viApplyMode(enum viMode desired) {
 	uint rows, height = desired == VI_MODE_640X576_PAL50_INT ? 574 : 480;
 	u16 *newXFB, *oldXFB = xfb;
 	u32 *newRGB, *oldRGB = rgbFb;
-	bool irqs, component, resize = !viInitialized || height != videoHeight;
+	bool irqs, component, didReset, resize = !viInitialized || height != videoHeight;
 	int error;
 	rgb black = {.as_u32 = 0xff000000};
 
@@ -1104,8 +1178,12 @@ static int viApplyMode(enum viMode desired) {
 	}
 
 	irqs = IRQ_DisableSave();
-	result = viInit(desired);
-	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII) {
+
+	/* Keep the screen black while we reconfigure; un-blanked at the very end */
+	viBlackRegs();
+	result = viInit(desired, &didReset);
+	/* Leave a matching, already-running AVE alone */
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII && (didReset || !viAVEMatches(component))) {
 		error = viAVESetup(component);
 		if (error)
 			log_printf("AVE-RVL setup failed: %d\r\n", error);
@@ -1137,6 +1215,8 @@ static int viApplyMode(enum viMode desired) {
 		V_Update(&viVidInfo);
 
 	regs->dcr |= VI_DCR_ENB;
+	/* everything is in place, show the real picture */
+	viWriteVertical(false);
 
 	IRQ_Restore(irqs);
 	if (resize) {
@@ -1210,31 +1290,10 @@ void H_VIDisable(void) {
 }
 
 void H_VIBlack(void) {
-	u32 vtr, acv, vto, vte, prbO, psbO, prbE, psbE;
-
 	if (!viWasUp)
 		return;
 
-	vtr = regs->vtr;
-	acv = (vtr & VI_VTR_ACV) >> VI_VTR_ACV_SHIFT;
-	if (!acv)
-		return; /* already black */
-
-	vto = regs->vto;
-	vte = regs->vte;
-	prbO = (vto >> VI_VTO_PRB_SHIFT) & 0xffff;
-	psbO = (vto >> VI_VTO_PSB_SHIFT) & 0xffff;
-	prbE = (vte >> VI_VTE_PRB_SHIFT) & 0xffff;
-	psbE = (vte >> VI_VTE_PSB_SHIFT) & 0xffff;
-
-	prbO = (prbO + 2 * acv - 2) & 0xffff;
-	prbE = (prbE + 2 * acv - 2) & 0xffff;
-	psbO = (psbO + 2) & 0xffff;
-	psbE = (psbE + 2) & 0xffff;
-
-	regs->vtr = (u16)(vtr & VI_VTR_EQU);
-	regs->vto = (psbO << VI_VTO_PSB_SHIFT) | (prbO << VI_VTO_PRB_SHIFT);
-	regs->vte = (psbE << VI_VTE_PSB_SHIFT) | (prbE << VI_VTE_PRB_SHIFT);
+	viBlackRegs();
 }
 
 static void viDrvCleanup(void) {
