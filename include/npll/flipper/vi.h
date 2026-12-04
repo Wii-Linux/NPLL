@@ -40,6 +40,7 @@ int H_VISetModeTier(enum viModeChoiceIdx tier, enum viMode mode);
 extern const char *H_VIMode;
 
 void H_VIDisable(void);
+void H_VIAnalogKill(void);
 void H_VIBlack(void);
 
 #endif /* _FLIPPER_VI_H */

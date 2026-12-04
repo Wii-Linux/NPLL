@@ -128,6 +128,8 @@ static volatile struct viRegs *regs = (volatile struct viRegs *)FLIPPER_VI_BASE;
 #define VI_VICLK_54MHZ			BIT(0)
 #define VI_VICLK_27MHZ			0u
 
+#define AVE_AV_OUT_CTRL			0x04
+#define AVE_AV_OUT_CTRL_EN		BIT(0)
 #define AVE_VID_OUT_CFG			0x01
 #define AVE_VID_OUT_CFG_YUV_EN  	BIT(5)
 #define AVE_VID_OUT_CFG_FMT		3u
@@ -912,7 +914,11 @@ static int viAVEGetVideoFormat(u8 *out) {
 
 /* Is the AVE already outputting the format/cable type we want? */
 static bool viAVEMatches(bool usingComponent) {
-	u8 cfg, want;
+	u8 cfg, want, outCtl;
+
+	/* output may have been killed by H_VIAnalogKill() */
+	if (viAVEIn8(AVE_AV_OUT_CTRL, &outCtl) || !(outCtl & AVE_AV_OUT_CTRL_EN))
+		return false;
 
 	if (viAVEIn8(AVE_VID_OUT_CFG, &cfg))
 		return false;
@@ -1287,6 +1293,17 @@ static void viDrvInit(void) {
 void H_VIDisable(void) {
 	regs->dcr &= (u16)~VI_DCR_ENB;
 	sync();
+}
+
+/* kill the AVE's analog video output */
+void H_VIAnalogKill(void) {
+	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII)
+		return;
+
+	if (viAVEOut8(AVE_AV_OUT_CTRL, 0))
+		log_puts("AVE-RVL: failed to disable analog output");
+	if (viAVEOut8(AVE_VID_OUT_CFG, 0))
+		log_puts("AVE-RVL: failed to disable analog output");
 }
 
 void H_VIBlack(void) {
