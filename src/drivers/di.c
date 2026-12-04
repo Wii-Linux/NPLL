@@ -544,6 +544,13 @@ static int diReadDiscSize(u64 *size) {
 			return 0;
 		}
 
+		/* Wii drives refuse this for original Wii discs (053100) */
+		if (!usingWiiDVDRRead) {
+			*size = WII_SL_DISC_SIZE;
+			log_printf("No physical format info (%d); using fallback Wii single-layer disc size: %llu bytes\r\n", ret, *size);
+			return 0;
+		}
+
 		log_printf("Read physical format info failed: %d\r\n", ret);
 		return ret;
 	}
