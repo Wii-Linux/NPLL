@@ -976,6 +976,10 @@ void __attribute__((noreturn)) H_InitWii(void) {
 				if (!waitMiniRetries)
 					panic("Wii: ARMBootNow failed");
 
+				/* say why we don't see MINI, a stale or never-written infohdr looks different */
+				log_printf("Wii: no MINI yet: infohdr err=%d, ptr=0x%08x, ready=0x%08x\r\n", MINI_ValidInfoHdr(),
+					*(vu32 *)(MEM2_UNCACHED_BASE + MEM2_SIZE_WII - 4), MINI_READY_PTR);
+
 				/* loading MINI can be slow in some cases (e.g. Ironic emulator), give it a few retries */
 				waitMiniRetries--;
 				mdelay(50);
