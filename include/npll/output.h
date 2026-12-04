@@ -30,5 +30,6 @@ extern void O_AddDevice(const struct outputDevice *dev);
 extern void O_RemoveDevice(const struct outputDevice *dev);
 extern void O_DebugInit(void);
 extern void O_DebugCleanup(void);
+extern bool O_DebugActive(void);
 
 #endif /* _OUTPUT_H */

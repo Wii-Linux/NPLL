@@ -133,6 +133,9 @@ static void fbInit(void) {
 }
 
 static void fbCleanup(void) {
+	/* stop all rendering into the shadow FBs before they're freed */
+	V_Unregister(&tvVidInfo);
+	V_Unregister(&drcVidInfo);
 	memcpy(DRC_FB, drcSavedFB, FB_SIZE(drcVidInfo));
 	dcache_flush(DRC_FB, FB_SIZE(drcVidInfo));
 	free(drcSavedFB);

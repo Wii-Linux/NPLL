@@ -1210,8 +1210,10 @@ void H_VIDisable(void) {
 static void viDrvCleanup(void) {
 	uint i;
 
-	viInitialized = false;
+	/* nothing may render into or flush to our buffers past this point */
+	V_Unregister(&viVidInfo);
 	viFlush(0, 0, viVidInfo.width, viVidInfo.height);
+	viInitialized = false;
 	free(rgbFb);
 	free(xfb);
 

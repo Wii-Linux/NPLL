@@ -475,7 +475,9 @@ void V_Flush(void) {
 	u64 total;
 	int benchIdx;
 	#endif
-	assert_msg(V_ActiveDriver, "Tried to V_Flush with no driver");
+	/* no driver (never registered, or torn down): nothing to flush to */
+	if (!V_ActiveDriver)
+		return;
 
 	if (!V_LockFB())
 		return;
@@ -486,7 +488,7 @@ void V_Flush(void) {
 	for (i = 0; i < numConsoles; i++) {
 		console = &consoles[i];
 		info = console->info;
-		if (!console->dirty || !info->flush)
+		if (!info || !console->dirty || !info->flush)
 			continue;
 
 		/* clear first so a write during the flush remains pending */
@@ -524,13 +526,22 @@ static void flushWrapper(void *arg) {
 
 void V_Register(struct videoInfo *info) {
 	struct videoConsole *console;
+	uint i;
 
 	assert_msg(info, "Tried to register NULL videoInfo");
 	assert_msg(info->fb, "Tried to register videoInfo with no framebuffer");
-	assert_msg(numConsoles < MAX_FRAMEBUFFERS, "Too many framebuffer drivers");
+
+	/* reuse a slot freed by V_Unregister() if there is one */
+	for (i = 0; i < numConsoles; i++) {
+		if (!consoles[i].info)
+			break;
+	}
+	assert_msg(i < MAX_FRAMEBUFFERS, "Too many framebuffer drivers");
+	if (i == numConsoles)
+		numConsoles++;
 
 	log_printf("Registering driver %s: %dx%d @ 0x%08x\r\n", info->driver->name, info->width, info->height, (u32)(uintptr_t)info->fb);
-	console = &consoles[numConsoles++];
+	console = &consoles[i];
 	memset(console, 0, sizeof(*console));
 	console->info = info;
 	snprintf(console->name, MAX_NAME, "%s %dx%d - Framebuffer console", info->driver->name, info->width, info->height);
@@ -566,13 +577,64 @@ void V_Register(struct videoInfo *info) {
 	O_AddDevice(&console->outDev);
 }
 
+void V_Unregister(struct videoInfo *info) {
+	struct videoConsole *console = NULL;
+	struct videoInfo *next = NULL;
+	bool irqs;
+	uint i;
+
+	for (i = 0; i < numConsoles; i++) {
+		if (consoles[i].info == info) {
+			console = &consoles[i];
+			break;
+		}
+	}
+	if (!console)
+		return;
+
+	/* stop new output reaching this console first (may restore debug out) */
+	O_RemoveDevice(&console->outDev);
+
+	irqs = IRQ_DisableSave();
+	console->info = NULL;
+	console->dirty = false;
+	if (activeConsole == console)
+		activeConsole = NULL;
+
+	if (V_ActiveDriver == info) {
+		for (i = 0; i < numConsoles; i++) {
+			if (consoles[i].info) {
+				next = consoles[i].info;
+				break;
+			}
+		}
+		V_ActiveDriver = next;
+		if (next) {
+			V_FbPtr = next->fb;
+			V_FbWidth = next->width;
+			V_FbHeight = next->height;
+			V_FbStride = FB_STRIDE(next);
+		} else {
+			V_FbPtr = NULL;
+			V_FbWidth = V_FbHeight = V_FbStride = 0;
+		}
+	}
+	IRQ_Restore(irqs);
+
+	/* last video driver gone: the periodic flush has nothing left to do */
+	if (!V_ActiveDriver)
+		T_CancelRepeatingEvent(flushWrapper, NULL);
+
+	UI_Invalidate();
+}
+
 void V_Update(struct videoInfo *info) {
 	uint i;
 	struct videoConsole *console, *saved = activeConsole;
 
 	for (i = 0; i < numConsoles; i++) {
 		console = &consoles[i];
-		if (console->info != info)
+		if (!info || console->info != info)
 			continue;
 
 		console->outDev.columns = info->width / FONT_WIDTH;

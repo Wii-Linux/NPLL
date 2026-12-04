@@ -70,4 +70,14 @@ void O_RemoveDevice(const struct outputDevice *dev) {
 	O_NumDevices--;
 	IRQ_Restore(irqs);
 	UI_Invalidate();
+
+	/*
+	 * Last real output device gone (e.g. video torn down for handoff):
+	 * bring the H_PlatOps debug console back so shutdown messages still
+	 * have somewhere to go.
+	 */
+	if (O_NumDevices == 0 && deviceNum > 1 && !O_DebugActive()) {
+		deviceNum = 0;
+		O_DebugInit();
+	}
 }

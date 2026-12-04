@@ -46,18 +46,27 @@ static const struct outputDevice outDev = {
 	.columns = 25
 };
 
-static int initialized = false;
+static bool active = false;
+
+bool O_DebugActive(void) {
+	return active;
+}
+
+/* also used to bring the console back when the last real device is removed */
 void O_DebugInit(void) {
-	if (initialized)
+	if (active)
 		return;
 
-	initialized = true;
+	active = true;
 
 	O_AddDevice(&outDev);
 	debugConWriteStr(&outDev, "H_PlatOps Debug Console initialized\r\n");
-	debugConWriteStr(&outDev, "Leaving O_DebugInit\r\n");
 }
 
 void O_DebugCleanup(void) {
+	if (!active)
+		return;
+
+	active = false;
 	O_RemoveDevice(&outDev);
 }

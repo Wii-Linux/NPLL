@@ -718,7 +718,6 @@ static void __attribute__((noreturn)) wiiExitThread(void *data) {
 	L_Method = LOG_METHOD_ALL_ODEV;
 	log_printf("\x1b[1;1H\x1b[2JReloading...\r\n");
 	H_PrepareForExecEntry();
-	V_Flush();
 	if (iosVer <= 0)
 		iosVer = IOS_VALID_GUESS;
 
@@ -764,7 +763,6 @@ static void __attribute__((noreturn)) channelBootThread(void *data) {
 	L_Method = LOG_METHOD_ALL_ODEV;
 	log_printf("\x1b[1;1H\x1b[2JBooting title %08x-%08x via IOS%u\r\n", args->titleHi, args->titleLo, args->iosVer);
 	H_PrepareForExecEntry();
-	V_Flush();
 
 	H_WiiReloadIOS(args->iosVer);
 

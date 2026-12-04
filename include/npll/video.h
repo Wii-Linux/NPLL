@@ -24,6 +24,7 @@ struct videoInfo {
 
 extern void V_Flush(void);
 extern void V_Register(struct videoInfo *info);
+extern void V_Unregister(struct videoInfo *info);
 /* Refresh a registered framebuffer after resizing; caller holds FB lock */
 extern void V_Update(struct videoInfo *info);
 extern bool V_LockFB(void);

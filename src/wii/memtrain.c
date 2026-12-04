@@ -91,7 +91,6 @@ static void __attribute__((noreturn)) memTrainThread(void *data) {
 	log_puts("The screen stays off until it is finished, then NPLL comes back.");
 
 	H_PrepareForExecEntry();
-	V_Flush();
 	/* nothing may scan out of or write to memory from here on */
 	H_VIDisable();
 	IRQ_Disable();
@@ -319,7 +318,6 @@ static void __attribute__((noreturn)) saveThread(void *data) {
 	L_Method = LOG_METHOD_ALL_ODEV;
 	log_printf("\x1b[1;1H\x1b[2JSaving the MEM1 map through IOS%u...\r\n", iosVer);
 	H_PrepareForExecEntry();
-	V_Flush();
 	H_VIDisable();
 
 	/* will trash heap data in MEM2 */
