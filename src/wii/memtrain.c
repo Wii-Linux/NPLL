@@ -90,6 +90,8 @@ static void __attribute__((noreturn)) memTrainThread(void *data) {
 	log_printf("\x1b[1;1H\x1b[2JMEM1 suspend training is running.\r\n");
 	log_puts("The screen stays off until it is finished, then NPLL comes back.");
 
+	/* drop the analog signal once, before PrepareForExecEntry tears the I2C driver down */
+	H_VIAnalogKill();
 	H_PrepareForExecEntry();
 	/* nothing may scan out of or write to memory from here on */
 	H_VIDisable();
