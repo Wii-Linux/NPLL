@@ -1042,6 +1042,32 @@ static bool diCanSkipReset(void) {
 	return true;
 }
 
+/*
+ * A drive with a disc in it won't answer until the disc spins up (8-10s).
+ * Resetting it with the inquiry still pending kills it until power-off.
+ */
+static int diWaitPresence(void) {
+	u64 tb = mftb();
+	u32 sr;
+
+	log_puts("Drive busy, waiting for disc spin-up");
+	while (regs->cr & DI_CR_TSTART) {
+		if (T_HasElapsed(tb, DI_TIMEOUT_MEDIA_US)) {
+			/* never answered; break it off before the reset */
+			regs->sr |= DI_SR_BRK;
+			msleep(100);
+			return -ETIMEDOUT;
+		}
+		msleep(10);
+	}
+
+	/* Not dead, just spinning up */
+	sr = regs->sr & DI_SR_INTS;
+	diAckSR(sr);
+	log_printf("Drive answered after %u ms (SR %02x)\r\n", T_ElapsedUsecs(tb) / 1000, sr);
+	return 0;
+}
+
 /* reset the drive and wait for it to come back */
 static int diResetAndWait(u32 *status) {
 	if (diReset())
@@ -1076,6 +1102,10 @@ static void diInit(void) {
 		regs->sr = DI_SR_INTS;
 		regs->cvr = DI_CVR_CVRINT;
 		ret = diDoCMDTimeout(DI_CMD_INQUIRY, 0, sizeof(H_DIInquiryResp), &H_DIInquiryResp, sizeof(H_DIInquiryResp), DI_TIMEOUT_PRESENCE_US);
+		IRQ_Restore(irqs);
+		if (ret == -ETIMEDOUT)
+			ret = diWaitPresence();
+		irqs = IRQ_DisableSave();
 		if (ret) {
 			/* drive is dead, keep it in reset */
 			if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII)
