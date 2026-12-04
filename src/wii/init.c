@@ -807,11 +807,24 @@ void __attribute__((noreturn)) H_WiiBootChannel(u32 titleHi, u32 titleLo, u32 io
 	__builtin_unreachable();
 }
 
+static bool ejectActive = false;
+
+static void wiiEjectDone(void *data) {
+	(void)data;
+	HW_GPIOB_OUT &= ~GPIO_DO_EJECT;
+	barrier();
+	ejectActive = false;
+}
+
+/* don't block for the pulse, let a timer event end it */
 static void wiiEject(void) {
+	if (ejectActive)
+		return;
+
+	ejectActive = true;
 	HW_GPIOB_OUT |= GPIO_DO_EJECT;
 	barrier();
-	mdelay(500);
-	HW_GPIOB_OUT &= ~GPIO_DO_EJECT;
+	T_QueueEvent(500 * 1000, wiiEjectDone, NULL);
 }
 
 static struct platOps wiiPlatOps = {
