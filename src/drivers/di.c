@@ -1131,6 +1131,8 @@ static void diInit(void) {
 
 		IRQ_Restore(irqs);
 		if (ret) {
+			/* we don't have anything, but mark it as having gotten as far as it will get anyways */
+			H_SetVarEv(VAREV_DI_DEVCODE);
 			log_printf("Pre-reset inquiry failed (%d); treating drive as absent\r\n", ret);
 			return;
 		}
@@ -1156,6 +1158,8 @@ static void diInit(void) {
 	if (!skippedReset) {
 		diUnwedge();
 		if (diReset()) {
+			/* we don't have anything, but mark it as having gotten as far as it will get anyways */
+			H_SetVarEv(VAREV_DI_DEVCODE);
 			diDrv.state = DRIVER_STATE_NO_HARDWARE;
 			return;
 		}
@@ -1178,6 +1182,8 @@ static void diInit(void) {
 		if (diStopping)
 			return;
 		log_puts("Failed to get drive status after reset, seems dead / disconnected");
+		/* we don't have anything, but mark it as having gotten as far as it will get anyways */
+		H_SetVarEv(VAREV_DI_DEVCODE);
 		diDrv.state = DRIVER_STATE_NO_HARDWARE;
 		return;
 	}
