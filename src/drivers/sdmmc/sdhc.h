@@ -34,5 +34,6 @@ int sdhc_init(void *iobase, const int *irq_table, int nirqs, sdio_host_dev_t *de
 
 #define SDHC_INIT_TIMEOUT_US 250 * 1000
 #define SDHC_CMD_TIMEOUT_US 250 * 1000
+#define SDHC_WRITE_TIMEOUT_US 6000 * 1000
 
 #endif /* _INTERNAL_SDMMC_SDHC_H */

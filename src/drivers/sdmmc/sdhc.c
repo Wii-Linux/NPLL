@@ -715,7 +715,7 @@ static int _sdhc_send_cmd(sdio_host_dev_t *sdio, struct mmc_cmd *cmd, sdio_cb cb
 	sdhc_dev_t host = sdio_get_sdhc(sdio);
 	bool irqs, wait_irqs = false;
 	int ret;
-	u32 elapsed;
+	u32 elapsed, timeout;
 	u64 tb;
 	u8 val8;
 	IOSTATS_TB(fnTB);
@@ -751,6 +751,10 @@ static int _sdhc_send_cmd(sdio_host_dev_t *sdio, struct mmc_cmd *cmd, sdio_cb cb
 
 	/* finalise the transacton */
 	if (cb == NULL) {
+		timeout = SDHC_CMD_TIMEOUT_US;
+		if (cmd->index == MMC_WRITE_BLOCK || cmd->index == MMC_WRITE_MULTIPLE_BLOCK)
+			timeout = SDHC_WRITE_TIMEOUT_US;
+
 		wait_irqs = IRQ_DisableSave();
 		IOSTATS_ADD(midUsecs, T_ElapsedUsecs(midTB));
 		IOSTATS_TB(waitTB);
@@ -771,7 +775,7 @@ static int _sdhc_send_cmd(sdio_host_dev_t *sdio, struct mmc_cmd *cmd, sdio_cb cb
 			}
 			if (cmd->complete)
 				break;
-			if (T_HasElapsed(tb, SDHC_CMD_TIMEOUT_US)) {
+			if (T_HasElapsed(tb, timeout)) {
 				u32 status32 = readl(host->base + INT_STATUS);
 				u32 pstate = readl(host->base + PRES_STATE);
 				u32 blk_att = readl(host->base + BLK_ATT);
