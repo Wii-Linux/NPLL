@@ -167,7 +167,9 @@ SOURCE  += drivers/vi.c drivers/latte_framebuffer.c drivers/usbgecko.c
 # SCFM overlay, which nandInit() loads from the SLC. Both are DRIVER_TYPE_BLOCK
 # and BLOCK is the last init pass, so a NEED_DEP gate could never retry —
 # ordering is enforced here by link order instead.
-SOURCE  += drivers/hollywood_nand.c drivers/hollywood_sdmmc.c drivers/sdgecko.c drivers/sdmmc/mmc.c drivers/sdmmc/sdhc.c drivers/sdmmc/sdspi.c drivers/di.c drivers/usb_storage.c
+# DI goes right after NAND: with no drive its presence wait is the longest
+# init step, so it should be the first of the rest to start.
+SOURCE  += drivers/hollywood_nand.c drivers/di.c drivers/hollywood_sdmmc.c drivers/sdgecko.c drivers/sdmmc/mmc.c drivers/sdmmc/sdhc.c drivers/sdmmc/sdspi.c drivers/usb_storage.c
 # Input Drivers
 SOURCE  += drivers/hollywood_gpio.c drivers/si.c drivers/reset_switch.c drivers/usb_hid.c drivers/usb_bluetooth.c drivers/wiiu_smc.c
 # Misc Drivers
