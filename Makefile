@@ -137,7 +137,7 @@ ifeq ($(TRACE),1)
 CFLAGS  += -DDO_TRACE
 endif
 # no UI, only logs
-ifeq ($(DEBUG),1)
+ifeq ($(LOGS_ONLY),1)
 CFLAGS  += -DDEBUG_ONLY_LOGS
 endif
 CFLAGS  += -Os -flto=auto -ffunction-sections -fdata-sections -fno-stack-protector -Wall -Wextra -Wformat=2 -Wconversion -Wsign-conversion -Wshadow -Wundef -Wstrict-overflow=5 -Wtype-limits $(COMPILER_SPECIFIC_CFLAGS)
