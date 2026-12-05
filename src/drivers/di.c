@@ -123,6 +123,8 @@
 
 #define DVD_BLOCK_SIZE 2048
 #define DI_TIMEOUT_PRESENCE_US  (100 * 1000)
+/* Dolphin SDK waits 10s, give it a little longer just to have some margin */
+#define DI_TIMEOUT_SPINUP_US    (12 * 1000 * 1000)
 #define DI_TIMEOUT_SHORT_US     (2 * 1000 * 1000)
 #define DI_TIMEOUT_STATUS_US    (5 * 1000 * 1000)
 #define DI_TIMEOUT_MEDIA_US     (30 * 1000 * 1000)
@@ -1062,7 +1064,7 @@ static int diWaitPresence(void) {
 
 	log_puts("Drive busy, waiting for disc spin-up");
 	while (regs->cr & DI_CR_TSTART) {
-		if (T_HasElapsed(tb, DI_TIMEOUT_MEDIA_US)) {
+		if (T_HasElapsed(tb, DI_TIMEOUT_SPINUP_US)) {
 			/* never answered; break it off before the reset */
 			regs->sr |= DI_SR_BRK;
 			msleep(100);
