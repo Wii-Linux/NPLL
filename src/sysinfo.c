@@ -38,7 +38,7 @@ static uint decodeWiiDVDDevCode(u16 devCode) {
 	else if (devCode == DVD_DEVCODE_NDEV)
 		return WII_VARIANT_NDEV;
 	else if (devCode == DVD_DEVCODE_RVA)
-		return WII_VARIANT_NDEV;
+		return WII_VARIANT_RVA;
 	else {
 		log_printf("Unknown DVD device code: 0x%04x\r\n", devCode);
 		return 0;
