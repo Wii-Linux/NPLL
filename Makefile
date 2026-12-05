@@ -133,9 +133,13 @@ COMPILER_SPECIFIC_LDFLAGS :=
 endif
 # NPLL doesn't save FP state yet, even though Gekko/Broadway/Espresso all have hardware FPUs
 CFLAGS  := -mregnames -msoft-float -mcpu=750 -Iinclude -isystem external/dtc/libfdt -isystem external/lwext4/include -ggdb3 -nostdinc -ffreestanding -fno-omit-frame-pointer '-DVERSION="$(VERSION)"' -D__BSD_VISIBLE=1
-#CFLAGS  += -DDO_TRACE
+ifeq ($(TRACE),1)
+CFLAGS  += -DDO_TRACE
+endif
 # no UI, only logs
-#CFLAGS  += -DDEBUG_ONLY_LOGS
+ifeq ($(DEBUG),1)
+CFLAGS  += -DDEBUG_ONLY_LOGS
+endif
 CFLAGS  += -Os -flto=auto -ffunction-sections -fdata-sections -fno-stack-protector -Wall -Wextra -Wformat=2 -Wconversion -Wsign-conversion -Wshadow -Wundef -Wstrict-overflow=5 -Wtype-limits $(COMPILER_SPECIFIC_CFLAGS)
 LDFLAGS := $(COMPILER_SPECIFIC_LDFLAGS) -nostdlib -nostartfiles -Wl,-no-pie,--no-warn-mismatch -ffreestanding
 ifeq ($(LLVM),1)
