@@ -312,6 +312,10 @@ static bool sffsProbe(struct filesystem *fs, struct partition *part) {
 	uint off;
 	(void)fs;
 
+	/* impossible size, rejects boot1/2 partitions */
+	if ((part->size / NAND_PAGE_SIZE) < 0x3e000u)
+		return false;
+
 	return findLayout(part, &off) != NULL;
 }
 
