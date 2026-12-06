@@ -740,10 +740,11 @@ static void printWordList(void) {
 		printf("    ...%u more not listed\r\n", solverStats.words - n);
 }
 
-static void baseline(void) {
+/* returns how many words went bad without suspending, resets the solver */
+static u32 fullSpeedRounds(const char *name) {
 	u32 pass, bad = 0, printed = 0;
 
-	printf("Baseline: %u rounds without suspending\r\n", BASELINE_ROUNDS);
+	printf("%s: %u rounds without suspending\r\n", name, BASELINE_ROUNDS);
 	solverReset();
 	for (pass = 0; pass < BASELINE_ROUNDS; pass++) {
 		solverCycleBegin();
@@ -753,11 +754,31 @@ static void baseline(void) {
 		solverCycleEnd();
 		printf("  round %u: %u bad words\r\n", pass + 1, bad);
 	}
-	if (solverStats.words) {
+	return solverStats.words;
+}
+
+static void baseline(void) {
+	if (fullSpeedRounds("Baseline")) {
 		printWordList();
 		puts("RESULT: DEFECTIVE, MEM1 is corrupt without any suspend");
 		returnToNPLL(MT_DEFECTIVE, 0);
 	}
+}
+
+/*
+ * Some words stop holding their value after a clock switch, until the console is
+ * powered off, a reboot isn't enough.  Nothing can repair those, and nothing tested
+ * afterwards means anything.
+ */
+static void checkStuck(const struct speed *speed, struct mtSpeed *summary, u32 start) {
+	if (!fullSpeedRounds("Full-speed check"))
+		return;
+
+	printWordList();
+	summary->outcome = MT_BROKE_MEM1;
+	result->badClocks |= MT_CLOCK_BIT(speed->fxdiv);
+	printf("RESULT: %s left MEM1 stuck, power off the console\r\n", speed->name);
+	returnToNPLL(MT_STUCK, rtcSeconds() - start);
 }
 
 static int verify(const struct speed *speed, u32 method) {
@@ -765,7 +786,6 @@ static int verify(const struct speed *speed, u32 method) {
 	u32 pass, bad, printed = 0, totalFixed = 0;
 	u32 cycles = largePriority ? VERIFY_CYCLES_LARGE : VERIFY_CYCLES;
 
-	solverBuildMap(method, &mapBuf.map);
 	dcache_flush(&mapBuf, sizeof(mapBuf));
 	printf("Verifying %s with MINI recovery '%s', %u entries, %u cycles\r\n",
 	      speed->name, methodNames[method], mapBuf.map.count, cycles);
@@ -879,7 +899,7 @@ static int train(const struct speed *speed, const struct pm_recovery_map *seed, 
 
 void trainMain(void) {
 	struct ipcReq reply;
-	u32 args[6] = { 0 }, tag, i, j, method, start, first = 0;
+	u32 args[6] = { 0 }, tag, i, j, method, start, first = 0, badClocks;
 	int bootIOS;
 
 	tinyUGInit();
@@ -908,6 +928,7 @@ void trainMain(void) {
 
 	bootIOS = result->magic == MT_MAGIC_PENDING ? result->bootIOS : -1;
 	appending = result->magic == MT_MAGIC_PENDING && result->append;
+	badClocks = result->magic == MT_MAGIC_PENDING ? result->badClocks : 0;
 	if (appending) {
 		for (j = 0; j < sizeof(seedBuf) / 4; j++)
 			seedBuf.raw[j] = result->map[j];
@@ -915,8 +936,13 @@ void trainMain(void) {
 	}
 	memset(result, 0, sizeof(*result));
 	result->bootIOS = bootIOS;
+	result->badClocks = badClocks;
 	for (i = 0; i < MT_SPEEDS; i++)
 		result->speed[i].fxdiv = speeds[i].fxdiv;
+
+	/* a map with no clock only records bad ones, there's nothing to add to */
+	if (appending && !seedBuf.map.fxdiv)
+		appending = 0;
 
 	if (appending) {
 		/* the slower clocks were already turned down when that map was made */
@@ -941,12 +967,25 @@ void trainMain(void) {
 	baseline();
 
 	for (i = first; i < MT_SPEEDS; i++) {
-		/* what the saved map says only holds for its own clock */
-		if (!train(&speeds[i], appending && i == first ? &seedBuf.map : 0, &result->speed[i], &method))
+		if (badClocks & MT_CLOCK_BIT(speeds[i].fxdiv)) {
+			printf("Skipping %s, it left MEM1 stuck before\r\n", speeds[i].name);
+			result->speed[i].outcome = MT_SKIPPED;
 			continue;
+		}
+
+		/* what the saved map says only holds for its own clock */
+		if (!train(&speeds[i], appending && i == first ? &seedBuf.map : 0, &result->speed[i], &method)) {
+			checkStuck(&speeds[i], &result->speed[i], start);
+			continue;
+		}
+
+		/* before the check below, which throws the training data away */
+		solverBuildMap(method, &mapBuf.map);
+		checkStuck(&speeds[i], &result->speed[i], start);
 
 		if (!verify(&speeds[i], method)) {
 			result->speed[i].outcome = MT_VERIFY_FAILED;
+			checkStuck(&speeds[i], &result->speed[i], start);
 			continue;
 		}
 

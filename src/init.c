@@ -14,6 +14,7 @@
 #include <npll/init.h>
 #include <npll/irq.h>
 #include <npll/log_internal.h>
+#include <npll/memtrain.h>
 #include <npll/menu.h>
 #include <npll/output.h>
 #include <npll/soc.h>
@@ -159,6 +160,7 @@ void __attribute__((noreturn)) I_InitCommon(void) {
 	USB_Start();
 	D_WaitForInit();
 	TH_BootComplete();
+	H_MemTrainBootDone();
 	_log_puts(LOG_INFO, "INIT", "Driver initialization done, entering mainLoop");
 	mainLoop();
 	__builtin_unreachable();

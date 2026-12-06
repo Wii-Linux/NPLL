@@ -36,7 +36,8 @@
 #define MAP_PATH  "/npll/mem1crpt.inf"
 /* the IOS used for saving */
 #define SAVE_IOS  9
-#define MAP_MAX   (sizeof(struct pm_recovery_map) + 4 * PM_MAX_WORDS)
+/* header, addresses, and the bad clocks */
+#define MAP_MAX   (sizeof(struct pm_recovery_map) + 4 * PM_MAX_WORDS + 4)
 /* where NPLL's own load image sits, and is entered */
 #define NPLL_ENTRY (MEM1_CACHED_BASE + 0x4000u)
 
@@ -50,6 +51,7 @@ static bool haveResult;
 /* the map found on NAND at boot, which training can add to */
 static u32 savedMap[4 + PM_MAX_WORDS];
 static bool haveSavedMap;
+static u32 savedBadClocks;
 static bool appendRequested;
 /* chosen on the intro menu */
 static u32 durationMin = MT_DURATION_MIN_DEFAULT;
@@ -108,6 +110,7 @@ static void __attribute__((noreturn)) memTrainThread(void *data) {
 	if (appendRequested) {
 		shared->append = 1;
 		memcpy(shared->map, savedMap, sizeof(savedMap));
+		shared->badClocks = savedBadClocks;
 	}
 	dcache_flush(shared, sizeof(*shared));
 
@@ -130,6 +133,21 @@ static const char *clockName(u32 fxdiv) {
 }
 
 static const char *const methodNames[] = { "nothing to repair", "saved words", "saved regions", "ECC lines" };
+
+/* " 81 MHz 121.5 MHz" style, for the menus */
+static const char *badClockNames(u32 mask) {
+	static const u32 divs[] = { PM_IDLE_DIV_81MHZ, PM_IDLE_DIV_101MHZ, PM_IDLE_DIV_121MHZ, PM_IDLE_DIV_162MHZ };
+	static char names[64];
+	size_t used = 0;
+	uint i;
+
+	names[0] = '\0';
+	for (i = 0; i < sizeof(divs) / sizeof(divs[0]) && used < sizeof(names); i++) {
+		if (mask & MT_CLOCK_BIT(divs[i]))
+			used += (size_t)snprintf(names + used, sizeof(names) - used, "%s%s", used ? ", " : "", clockName(divs[i]));
+	}
+	return names;
+}
 
 static void startTraining(bool append) {
 	/* MINI hands us its boundary as a physical address */
@@ -208,7 +226,7 @@ static char introText[320];
 static struct menuEntry introBackEntry = { .name = "Back", .selected = UI_UpLevel };
 static struct menuEntry replaceEntry = { .selected = replaceCB };
 
-static struct menuEntry appendEntry = { .name = "Append: retest and add to the saved map", .selected = appendCB };
+static struct menuEntry appendEntry = { .selected = appendCB };
 static struct menuEntry *introEntries[5] = { &introBackEntry };
 
 static void introInit(struct menu *m) {
@@ -220,11 +238,21 @@ static void introInit(struct menu *m) {
 	introEntries[n++] = &priorityEntry;
 
 	if (haveSavedMap) {
-		snprintf(introText, sizeof(introText), "The results of this test have already been saved to your NAND:\r\n%s, %s (%u entries)",
-			 clockName(map->fxdiv), map->method < 4 ? methodNames[map->method] : "?", map->count);
+		if (map->fxdiv)
+			snprintf(introText, sizeof(introText), "The results of this test have already been saved to your NAND:\r\n%s, %s (%u entries)",
+				 clockName(map->fxdiv), map->method < 4 ? methodNames[map->method] : "?", map->count);
+		else
+			snprintf(introText, sizeof(introText), "No usable idle clock has been saved to your NAND yet.");
 
+		if (savedBadClocks)
+			snprintf(introText + strlen(introText), sizeof(introText) - strlen(introText),
+				 "\r\nLeft MEM1 stuck until powered off: %s", badClockNames(savedBadClocks));
+
+		strcpy(appendEntry.name, map->fxdiv ? "Append: retest and add to the saved map" :
+		       "Continue: train, skipping those clocks");
 		introEntries[n++] = &appendEntry;
-		strcpy(replaceEntry.name, "Replace: train from scratch");
+		strcpy(replaceEntry.name, savedBadClocks ? "Replace: train from scratch, retrying all clocks" :
+		       "Replace: train from scratch");
 	}
 	else {
 		strcpy(replaceEntry.name, "Start training");
@@ -265,6 +293,7 @@ static void setAttr(const char *path) {
 /* returns 0, or an IOS error with *step saying where */
 static int storeMap(u32 *step) {
 	const struct pm_recovery_map *map = (const struct pm_recovery_map *)result.map;
+	struct pm_recovery_map *record = (struct pm_recovery_map *)mapFile;
 	u32 len = 0;
 	int fd, ret;
 
@@ -275,6 +304,18 @@ static int storeMap(u32 *step) {
 			return -1;
 		}
 		memcpy(mapFile, map, len);
+	}
+	else if (result.badClocks) {
+		/* nothing usable, but the clocks to avoid are still worth keeping */
+		memset(record, 0, sizeof(*record));
+		record->magic = PM_RECOVERY_MAGIC;
+		record->method = PM_RECOVERY_NONE;
+		len = sizeof(*record);
+	}
+
+	if (len && result.badClocks) {
+		memcpy(mapFile + len, &result.badClocks, 4);
+		len += 4;
 	}
 
 	*step = 1;
@@ -372,8 +413,12 @@ static void __attribute__((noreturn)) saveThread(void *data) {
 	else
 		log_puts(LOG_INFO, "Saved");
 
-	if (ret) {
-		/* show the result again after the restart, with the error, so it can be retried */
+	if (ret || result.status == MT_STUCK) {
+		/*
+		 * show the result again after the restart with the error, so it can be
+		 * retried, or to ask for the power off
+		 */
+		result.recorded = !ret;
 		result.saveError = ret;
 		result.saveStep = step;
 		result.magic = MT_MAGIC_DONE;
@@ -396,14 +441,22 @@ static void __attribute__((format(printf, 1, 2))) resultAdd(const char *fmt, ...
 }
 
 static void saveCB(struct menuEntry *dummy);
+static void resultInit(struct menu *m);
 static struct menuEntry saveEntry = { .selected = saveCB };
 static struct menuEntry discardEntry = { .name = "Discard and continue", .selected = UI_UpLevel };
-static struct menuEntry *resultEntries[] = { &saveEntry, &discardEntry };
+static void powerOffCB(struct menuEntry *dummy) {
+	(void)dummy;
+	H_PlatOps->shutdown();
+}
+static struct menuEntry powerOffEntry = { .name = "Power off the console", .selected = powerOffCB };
+static struct menuEntry *resultEntries[2];
 
 static void resultInit(struct menu *m) {
-	static const char *const outcomes[] = { "not tried", "passed", "too much damage", "failed verification" };
+	static const char *const outcomes[] = { "not tried", "passed", "too much damage", "failed verification",
+						"left MEM1 stuck", "skipped, left MEM1 stuck before" };
 	const struct pm_recovery_map *map = (const struct pm_recovery_map *)result.map;
-	uint i;
+	const struct mtSpeed *s;
+	uint i, n = 0;
 
 	resultText[0] = '\0';
 	resultAdd("Training took %u seconds.\n\n", result.seconds);
@@ -419,6 +472,14 @@ static void resultInit(struct menu *m) {
 	case MT_DEFECTIVE:
 		resultAdd("MEM1 is DEFECTIVE: it is corrupt even without suspending.\n");
 		break;
+	case MT_STUCK:
+		resultAdd("Switching clocks left part of MEM1 STUCK until the console is powered off.\n");
+		resultAdd("Training was stopped.  Power off (rebooting is not enough), then run it again.\n");
+		if (result.recorded)
+			resultAdd("The clock to avoid has been saved to your NAND.\n");
+		else if (!result.saveError)
+			resultAdd("The clock to avoid will be saved to your NAND once startup is done.\n");
+		break;
 	default:
 		resultAdd("No idle clock works on this console; suspend will not downclock.\n");
 		break;
@@ -426,9 +487,9 @@ static void resultInit(struct menu *m) {
 
 	resultAdd("\n");
 	for (i = 0; i < MT_SPEEDS; i++) {
-		const struct mtSpeed *s = &result.speed[i];
+		s = &result.speed[i];
 
-		if (s->outcome == MT_NOT_TRIED || s->outcome > MT_VERIFY_FAILED)
+		if (s->outcome == MT_NOT_TRIED || s->outcome > MT_SKIPPED)
 			continue;
 		resultAdd("%s: %s - %u words, %u cycles, %u unusual\n", clockName(s->fxdiv),
 			  outcomes[s->outcome], s->words, s->cycles, s->bursts);
@@ -437,8 +498,23 @@ static void resultInit(struct menu *m) {
 	if (result.saveError)
 		resultAdd("\nSAVING FAILED at step %u, error %d.\n", result.saveStep, result.saveError);
 
-	snprintf(saveEntry.name, sizeof(saveEntry.name), "%s", result.status == MT_PASS ?
-		 "Save to NAND and restart NPLL" : "Remove any saved map and restart NPLL");
+	/* with MEM1 stuck, all that's left is saving that and powering off */
+	if (result.status == MT_STUCK) {
+		if (!result.recorded && result.saveError) {
+			strcpy(saveEntry.name, "Retry saving");
+			resultEntries[n++] = &saveEntry;
+		}
+		resultEntries[n++] = &powerOffEntry;
+	}
+	else {
+		snprintf(saveEntry.name, sizeof(saveEntry.name), "%s", result.status == MT_PASS ?
+			 "Save to NAND and restart NPLL" : result.badClocks ?
+			 "Save the clocks to avoid and restart NPLL" : "Remove any saved map and restart NPLL");
+		resultEntries[n++] = &saveEntry;
+		resultEntries[n++] = &discardEntry;
+	}
+
+	m->numEntries = n;
 	m->content = resultText;
 }
 
@@ -448,6 +524,10 @@ static void startSave(void) {
 	ret = H_WiiPreloadIOS(SAVE_IOS);
 	if (ret) {
 		log_printf(LOG_ERROR, "Can't save: IOS%u preload failed: %d\r\n", SAVE_IOS, ret);
+		result.saveError = ret;
+		result.saveStep = 0;
+		resultInit(&UI_MemTrainResultMenu);
+		UI_Invalidate();
 		return;
 	}
 
@@ -467,15 +547,26 @@ struct menu UI_MemTrainResultMenu = {
 	.header = "NPLL - MEM1 Suspend Training Result",
 	.footer = FOOTER_CONTROLS,
 	.entries = resultEntries,
-	.numEntries = 2,
+	.numEntries = 0,
 	.entryCapacity = 2,
 	.init = resultInit,
 };
 
+void H_MemTrainBootDone(void) {
+	/* failures are left for the user to retry */
+	if (!haveResult || result.status != MT_STUCK || result.recorded || result.saveError)
+		return;
+
+	/* as for a menu action; only returns if the save couldn't be started */
+	TH_Quiesce();
+	startSave();
+	TH_Resume();
+}
+
 void H_MemTrainLoadMap(void) {
 	const struct pm_recovery_map *map = (const struct pm_recovery_map *)mapFile;
 	struct ipc_request_mini req;
-	ssize_t size, got;
+	ssize_t size, got, base;
 	int fd;
 
 	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII || H_ConsoleInfo.physConsole != CONSOLE_TYPE_WII || FS_Mounted != &FS_SFFS)
@@ -495,13 +586,22 @@ void H_MemTrainLoadMap(void) {
 	}
 	got = FS_Read(fd, mapFile, (size_t)size);
 	FS_Close(fd);
+	base = (ssize_t)(sizeof(*map) + 4 * map->count);
 	if (got != size || map->magic != PM_RECOVERY_MAGIC || map->count > PM_MAX_WORDS ||
-	    size != (ssize_t)(sizeof(*map) + 4 * map->count)) {
+	    (size != base && size != base + 4)) {
 		log_puts(LOG_ERROR, "MEM1 map is unreadable or corrupt, ignoring it");
 		return;
 	}
-	memcpy(savedMap, mapFile, (size_t)size);
+	memcpy(savedMap, mapFile, (size_t)base);
+	savedBadClocks = 0;
+	if (size != base)
+		memcpy(&savedBadClocks, mapFile + base, 4);
 	haveSavedMap = true;
+
+	if (!map->fxdiv) {
+		log_puts(LOG_WARNING, "No usable idle clock saved: suspend won't downclock");
+		return;
+	}
 
 	if (MINI_IPCExchange(&req, IPC_MINI_CODE_PM_SUPPORTED, 400, 3, 0) != MINI_OK ||
 	    req.args[0] != IPC_MINI_PM_MAGIC || req.args[1] < IPC_MINI_PM_VERSION_MEM1MAP) {

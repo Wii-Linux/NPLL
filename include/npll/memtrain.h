@@ -23,6 +23,8 @@ extern struct menu UI_MemTrainResultMenu;
 /* early in boot, once MEM2 is mapped: checksum our load image, collect a result */
 extern void H_MemTrainEarly(void);
 extern bool H_MemTrainHaveResult(void);
+/* with the drivers up: save anything which can't wait for the user */
+extern void H_MemTrainBootDone(void);
 /* with SFFS mounted: give a saved MEM1 map to MINI */
 extern void H_MemTrainLoadMap(void);
 
