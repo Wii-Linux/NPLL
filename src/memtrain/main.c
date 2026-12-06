@@ -46,10 +46,14 @@
 #define BASELINE_ROUNDS 4
 #define BASELINE_HOLD_MS 2000
 #define VERIFY_CYCLES   20
+/* far fewer when each cycle can be minutes long */
+#define VERIFY_CYCLES_LARGE 6
+/* quiet cycles needed in large mode, there are far fewer of them */
+#define QUIET_CYCLES_LARGE  5
 #define IDLE_MS         10
 #define PRINT_NEW_WORDS 24
 /* after a clock first meets the pass conditions, keep learning until this long */
-#define EXTEND_SECONDS    300
+#define EXTEND_SECONDS    (durationMin * 60)
 /* a burst: a cycle unlike the others, once the first rush of discoveries is over */
 #define BURST_AFTER_CYCLE 20
 #define BURST_NEW_WORDS   8
@@ -492,6 +496,54 @@ struct suspendResult {
 	u32 fixed, uncorrectable;
 };
 
+/* chosen by the user in NPLL */
+static u32 durationMin = MT_DURATION_MIN_DEFAULT;
+static u32 largePriority;
+
+static u32 rngState;
+
+static u32 rnd(void) {
+	if (!rngState)
+		rngState = (u32)mftb() | 1;
+	rngState ^= rngState << 13;
+	rngState ^= rngState >> 17;
+	rngState ^= rngState << 5;
+	return rngState;
+}
+
+/* uniform in [lo, hi] */
+static u32 rndRange(u32 lo, u32 hi) {
+	return lo + rnd() % (hi - lo + 1);
+}
+
+/*
+ * How long to stay suspended, in ms.  Small priority: mostly tiny ones, with the
+ * occasional longer one, the shorter of those more common.  Large priority:
+ * only 1s up to a limit scaled by the duration, each power of two equally likely.
+ */
+static u32 pickHoldMs(void) {
+	u32 r, k, maxMs, ms;
+
+	if (!largePriority) {
+		r = rnd() % 100;
+		if (r < 85)
+			return IDLE_MS;
+		if (r < 93)
+			return rndRange(50, 500);
+		if (r < 97)
+			return rndRange(500, 2000);
+		if (r < 99)
+			return rndRange(2000, 6000);
+		return rndRange(6000, 15000);
+	}
+
+	maxMs = 60 * (durationMin / 5) * 1000;
+	for (k = 0; (2u << k) * 1000 <= maxMs; k++);
+	k = rnd() % (k + 1);
+	ms = rndRange((1u << k) * 1000, (2u << k) * 1000 - 1);
+	return ms > maxMs ? maxMs : ms;
+}
+
 /* nothing but a reset from MINI gets us out of this, and it keeps the bus quiet meanwhile */
 static void __attribute__((noreturn)) dozeForever(void) {
 	mtspr(HID0, (mfspr(HID0) & ~(HID0_NAP | HID0_SLEEP)) | HID0_DOZE);
@@ -516,16 +568,17 @@ static void ledShow(void) {
 
 static void suspend(u32 fxdiv, u32 mapPhys, struct suspendResult *res) {
 	struct ipcReq reply;
-	u32 args[6];
+	u32 args[6], holdMs;
 	static u32 tag;
 
 	ledOn = !ledOn;
 	ledShow();
 
 	args[0] = WAKE_TIMEOUT;
-	args[1] = 0;
+	holdMs = pickHoldMs();
+	args[1] = holdMs / 1000;
 	/* MINI has the LED while we're held, ask it to show the same */
-	args[2] = IDLE_MS | (((ledOn ? OPT_LED_ON : 0) | OPT_KEEP_FAN | OPT_KEEP_VI) << 16);
+	args[2] = (holdMs % 1000) | (((ledOn ? OPT_LED_ON : 0) | OPT_KEEP_FAN | OPT_KEEP_VI) << 16);
 	args[3] = (u32)(uintptr_t)virtToPhys((const void *)CPU_ResumeEntry);
 	args[4] = fxdiv;
 	args[5] = mapPhys;
@@ -710,13 +763,14 @@ static void baseline(void) {
 static int verify(const struct speed *speed, u32 method) {
 	struct suspendResult res;
 	u32 pass, bad, printed = 0, totalFixed = 0;
+	u32 cycles = largePriority ? VERIFY_CYCLES_LARGE : VERIFY_CYCLES;
 
 	solverBuildMap(method, &mapBuf.map);
 	dcache_flush(&mapBuf, sizeof(mapBuf));
 	printf("Verifying %s with MINI recovery '%s', %u entries, %u cycles\r\n",
-	      speed->name, methodNames[method], mapBuf.map.count, VERIFY_CYCLES);
+	      speed->name, methodNames[method], mapBuf.map.count, cycles);
 
-	for (pass = 0; pass < VERIFY_CYCLES; pass++) {
+	for (pass = 0; pass < cycles; pass++) {
 		solverCycleBegin();
 		fillMEM1(pass);
 		suspend(speed->fxdiv, (u32)(uintptr_t)virtToPhys(&mapBuf), &res);
@@ -842,6 +896,16 @@ void trainMain(void) {
 	printf("MINI power management version %08x\r\n", reply.args[1]);
 
 	/* NPLL left what it knows; clear the rest */
+	if (result->magic == MT_MAGIC_PENDING) {
+		durationMin = result->durationMin;
+		largePriority = result->largePriority;
+		if (durationMin < MT_DURATION_MIN_DEFAULT || durationMin > MT_DURATION_MIN_MAX)
+			durationMin = MT_DURATION_MIN_DEFAULT;
+	}
+	if (largePriority)
+		solverQuietCycles = QUIET_CYCLES_LARGE;
+	printf("Duration %u minutes, %s suspends\r\n", durationMin, largePriority ? "large" : "small");
+
 	bootIOS = result->magic == MT_MAGIC_PENDING ? result->bootIOS : -1;
 	appending = result->magic == MT_MAGIC_PENDING && result->append;
 	if (appending) {

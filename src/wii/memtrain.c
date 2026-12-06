@@ -51,6 +51,9 @@ static bool haveResult;
 static u32 savedMap[4 + PM_MAX_WORDS];
 static bool haveSavedMap;
 static bool appendRequested;
+/* chosen on the intro menu */
+static u32 durationMin = MT_DURATION_MIN_DEFAULT;
+static bool largePriority;
 
 static void __attribute__((noreturn)) restartNPLL(void) {
 	log_puts(LOG_INFO, "Restarting NPLL");
@@ -100,6 +103,8 @@ static void __attribute__((noreturn)) memTrainThread(void *data) {
 	memset(shared, 0, sizeof(*shared));
 	shared->magic = MT_MAGIC_PENDING;
 	shared->bootIOS = H_ConsoleInfo.wii.bootIOS;
+	shared->durationMin = durationMin;
+	shared->largePriority = (uint)largePriority;
 	if (appendRequested) {
 		shared->append = 1;
 		memcpy(shared->map, savedMap, sizeof(savedMap));
@@ -152,11 +157,16 @@ static void appendCB(struct menuEntry *dummy) {
 "will still work, but will be less power-efficient than it could be, as\n" \
 "downclocking will be skipped.\n" \
 "\n" \
-"This process will take a minimum of 5 minutes.  On healthy consoles (most), it\n" \
-"should complete almost immediately after 5 minutes have elapsed.  On consoles\n" \
-"with heavily inconsistent memory corruption that cannot be conclusively\n" \
-"identified, it may take much longer; however, this is unlikely.  It will likely\n" \
-"take between 5 to 10 minutes.\n" \
+"This process will take at least the chosen duration (5 minutes by default).  On\n" \
+"healthy consoles (most), it should complete almost immediately after that has\n" \
+"elapsed.  On consoles with heavily inconsistent memory corruption that cannot\n" \
+"be conclusively identified, it may take much longer; however, this is unlikely.\n" \
+"With the default, it will likely take between 5 to 10 minutes.  Small suspends\n" \
+"mostly test very short suspends, with a few longer ones mixed in; large\n" \
+"suspends only test longer ones (1 second and up), and are slower to converge.\n" \
+"Small suspends test many more cycles, and thus catch more failures, but on some\n" \
+"consoles, longer suspends can corrupt a bit more memory, so this is provided as\n" \
+"an option as well.\n" \
 "\n" \
 "NPLL must turn off the video output during these tests due to hardware\n" \
 "limitations.  You can tell that the test is still running as long as the disc\n" \
@@ -167,15 +177,47 @@ static void appendCB(struct menuEntry *dummy) {
 "onscreen.  You can watch logs of what's happening via USB Gecko if you have\n" \
 "one.\n"
 
+static void durationCB(struct menuEntry *dummy);
+static void priorityCB(struct menuEntry *dummy);
+static struct menuEntry durationEntry = { .selected = durationCB };
+static struct menuEntry priorityEntry = { .selected = priorityCB };
+
+static void updateConfigNames(void) {
+	snprintf(durationEntry.name, sizeof(durationEntry.name), "Duration: %u minutes", durationMin);
+	snprintf(priorityEntry.name, sizeof(priorityEntry.name), "Priority: %s suspends",
+		 largePriority ? "large" : "small");
+}
+
+static void durationCB(struct menuEntry *dummy) {
+	(void)dummy;
+	durationMin += MT_DURATION_MIN_STEP;
+	if (durationMin > MT_DURATION_MIN_MAX)
+		durationMin = MT_DURATION_MIN_DEFAULT;
+	updateConfigNames();
+	UI_Redraw();
+}
+
+static void priorityCB(struct menuEntry *dummy) {
+	(void)dummy;
+	largePriority = !largePriority;
+	updateConfigNames();
+	UI_Redraw();
+}
+
 static char introText[320];
 static struct menuEntry introBackEntry = { .name = "Back", .selected = UI_UpLevel };
 static struct menuEntry replaceEntry = { .selected = replaceCB };
+
 static struct menuEntry appendEntry = { .name = "Append: retest and add to the saved map", .selected = appendCB };
-static struct menuEntry *introEntries[3] = { &introBackEntry };
+static struct menuEntry *introEntries[5] = { &introBackEntry };
 
 static void introInit(struct menu *m) {
 	const struct pm_recovery_map *map = (const struct pm_recovery_map *)savedMap;
 	uint n = 1;
+
+	updateConfigNames();
+	introEntries[n++] = &durationEntry;
+	introEntries[n++] = &priorityEntry;
 
 	if (haveSavedMap) {
 		snprintf(introText, sizeof(introText), "The results of this test have already been saved to your NAND:\r\n%s, %s (%u entries)",
@@ -185,13 +227,12 @@ static void introInit(struct menu *m) {
 		strcpy(replaceEntry.name, "Replace: train from scratch");
 	}
 	else {
-		strcpy(introText, INTRO_TEXT);
 		strcpy(replaceEntry.name, "Start training");
 	}
 	introEntries[n++] = &replaceEntry;
 
 	m->numEntries = n;
-	m->content = introText;
+	m->content = haveSavedMap ? introText : INTRO_TEXT;
 }
 
 struct menu UI_MemTrainMenu = {
@@ -199,7 +240,7 @@ struct menu UI_MemTrainMenu = {
 	.footer = FOOTER_CONTROLS,
 	.entries = introEntries,
 	.numEntries = 1,
-	.entryCapacity = 3,
+	.entryCapacity = 5,
 	.init = introInit,
 };
 

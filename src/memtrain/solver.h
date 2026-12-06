@@ -12,8 +12,8 @@
 
 /* success conditions are only acted on after this long at one clock... */
 #define SOLVER_MIN_SECONDS  60
-/* ...and once nothing new has shown up for this many cycles */
-#define SOLVER_QUIET_CYCLES 500
+/* ...and once nothing new has shown up for this many cycles (500 normally) */
+extern uint solverQuietCycles;
 
 /* in order of preference: cheapest for Starlet first */
 enum solverStrategy {

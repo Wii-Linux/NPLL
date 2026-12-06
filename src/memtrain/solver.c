@@ -209,6 +209,8 @@ void solverCycleEnd(void) {
 		solverStats.quiet[s] = newThings[s] ? 0 : solverStats.quiet[s] + 1;
 }
 
+uint solverQuietCycles = 500;
+
 enum solverVerdict solverVerdict(uint elapsedSeconds, uint *method) {
 	static const uint methods[STRAT_COUNT] = { PM_RECOVERY_WORDS, PM_RECOVERY_FULL, PM_RECOVERY_ECC };
 	uint s;
@@ -220,7 +222,7 @@ enum solverVerdict solverVerdict(uint elapsedSeconds, uint *method) {
 	if (s == STRAT_COUNT)
 		return VERDICT_FAIL;
 
-	if (elapsedSeconds < SOLVER_MIN_SECONDS || solverStats.quiet[s] < SOLVER_QUIET_CYCLES)
+	if (elapsedSeconds < SOLVER_MIN_SECONDS || solverStats.quiet[s] < solverQuietCycles)
 		return VERDICT_CONTINUE;
 
 	*method = solverStats.words || solverStats.lines || solverStats.regions ? methods[s] : PM_RECOVERY_NONE;

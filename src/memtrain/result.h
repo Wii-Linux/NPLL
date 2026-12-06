@@ -33,6 +33,10 @@ enum mtOutcome {
 
 #define MT_SPEEDS 4
 
+#define MT_DURATION_MIN_DEFAULT 5
+#define MT_DURATION_MIN_MAX     60
+#define MT_DURATION_MIN_STEP    5
+
 struct mtSpeed {
 	uint fxdiv, outcome, words, cycles, bursts;
 };
@@ -47,6 +51,8 @@ struct mtResult {
 	struct mtSpeed speed[MT_SPEEDS];
 	uint append;     /* from NPLL, add to the saved map, which is in map[] */
 	uint seeded;     /* entries of the saved map the result was built on */
+	uint durationMin;    /* from NPLL, how long to train at each clock */
+	uint largePriority;  /* from NPLL, only try the longer suspends */
 
 	/*
 	 * A struct pm_recovery_map: the result, valid if status == MT_PASS (and on the
