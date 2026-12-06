@@ -142,8 +142,8 @@ static void detectCPU(void) {
 void CPU_Init(void) {
 	log_puts(LOG_VERBOSE, "hid");
 	/* clean up the CPU state (mainly trying to repair crap libogc does), doesn't really have anywhere better to go */
-	/* DPM/NHR on, BHT/BTIC/DCFA/SPD off */
-	mtspr(HID0, (mfspr(HID0) & ~(HID0_BHT | HID0_BTIC | HID0_DCFA | HID0_SPD | HID0_DPM)) | HID0_NHR);
+	/* DPM/NHR/BHT/BTIC on, DCFA/SPD off */
+	mtspr(HID0, (mfspr(HID0) & ~(HID0_DCFA | HID0_SPD)) | HID0_DPM | HID0_NHR | HID0_BHT | HID0_BTIC);
 	/* we don't care about Paired Singles nor the Write Gather Pipe right now, sorry */
 	mtspr(HID2, mfspr(HID2) & ~(HID2_LSQE | HID2_PSE | HID2_WPE));
 
