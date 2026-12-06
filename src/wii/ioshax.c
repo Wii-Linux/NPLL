@@ -60,7 +60,7 @@ int IOS_DevShaExploit(void) {
 
 	// open /dev/sha
 	int fd = IOS_Open("/dev/sha", IOS_MODE_NONE);
-	log_printf("Opened /dev/sha with fd=%d\r\n", fd);
+	log_printf(LOG_VERBOSE, "Opened /dev/sha with fd=%d\r\n", fd);
 	// prepare our exploit ioctl
 	ios_ioctlv_t vec[3]; // 1 input, 2 output
 	vec[0].data = NULL;
@@ -75,9 +75,9 @@ int IOS_DevShaExploit(void) {
 	vec[2].data = MEM1_PHYS_BASE;
 	vec[2].size = 0x20;
 	// trigger!
-	log_printf("triggering exploit...");
+	log_printf(LOG_VERBOSE, "triggering exploit...");
 	IOS_Ioctlv(fd, 0, 1, 2, vec);
-	log_printf("returned from trigger\r\n");
+	log_printf(LOG_VERBOSE, "returned from trigger\r\n");
 	mdelay(250);
 	if (HW_AHBPROT == 0xffffffff)
 		return 0;

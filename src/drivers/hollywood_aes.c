@@ -54,7 +54,7 @@ static int aesReset(void) {
 
 	while (regs->ctrl & AES_CTRL_EXEC) {
 		if (T_HasElapsed(tb, 100 * 1000)) {
-			log_printf("timeout on AES eng to be free, ctrl=0x%08x\r\n", regs->ctrl);
+			log_printf(LOG_ERROR, "timeout on AES eng to be free, ctrl=0x%08x\r\n", regs->ctrl);
 			IRQ_Restore(irqs);
 			return -ETIMEDOUT;
 		}
@@ -64,7 +64,7 @@ static int aesReset(void) {
 	regs->ctrl = 0;
 	while (regs->ctrl & AES_CTRL_EXEC) {
 		if (T_HasElapsed(tb, 100 * 1000)) {
-			log_printf("timeout on AES eng to reset, ctrl=0x%08x\r\n", regs->ctrl);
+			log_printf(LOG_ERROR, "timeout on AES eng to reset, ctrl=0x%08x\r\n", regs->ctrl);
 			IRQ_Restore(irqs);
 			return -ETIMEDOUT;
 		}
@@ -87,24 +87,24 @@ static int aesOp(const char *func, const void *in, void *out, u32 *iv, u32 *key,
 	irqs = IRQ_DisableSave();
 
 	if (size < 16 || size & 15) {
-		log_printf("%s: invalid size: %zu\r\n", func, size);
+		log_printf(LOG_ERROR, "%s: invalid size: %zu\r\n", func, size);
 		IRQ_Restore(irqs);
 		return -EINVAL;
 	}
 	if ((uintptr_t)in & 15 || !in) {
-		log_printf("%s: invalid source: %08x\r\n", func, (u32)(uintptr_t)in);
+		log_printf(LOG_ERROR, "%s: invalid source: %08x\r\n", func, (u32)(uintptr_t)in);
 		IRQ_Restore(irqs);
 		return -EINVAL;
 	}
 	if ((uintptr_t)out & 15 || !out) {
-		log_printf("%s: invalid dest: %08x\r\n", func, (u32)(uintptr_t)out);
+		log_printf(LOG_ERROR, "%s: invalid dest: %08x\r\n", func, (u32)(uintptr_t)out);
 		IRQ_Restore(irqs);
 		return -EINVAL;
 	}
 
 	ret = aesReset();
 	if (ret) {
-		log_printf("%s: aesReset failed: %d\r\n", func, ret);
+		log_printf(LOG_ERROR, "%s: aesReset failed: %d\r\n", func, ret);
 		IRQ_Restore(irqs);
 		return ret;
 	}
@@ -135,7 +135,7 @@ static int aesOp(const char *func, const void *in, void *out, u32 *iv, u32 *key,
 		tb = mftb();
 		while (regs->ctrl & AES_CTRL_EXEC) {
 			if (T_HasElapsed(tb, 100 * 1000)) {
-				log_printf("%s: timeout on AES eng to finish, ctrl=0x%08x\r\n", func, regs->ctrl);
+				log_printf(LOG_ERROR, "%s: timeout on AES eng to finish, ctrl=0x%08x\r\n", func, regs->ctrl);
 				IRQ_Restore(irqs);
 				return -ETIMEDOUT;
 			}
@@ -170,7 +170,7 @@ int H_AESCopy(const void *in, void *out, size_t size) {
 static void aesInit(void) {
 	int ret = aesReset();
 	if (ret) {
-		log_printf("aesReset failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "aesReset failed: %d\r\n", ret);
 		aesDrv.state = DRIVER_STATE_FAULTED;
 		return;
 	}

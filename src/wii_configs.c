@@ -204,17 +204,17 @@ void WC_LoadFromSFFS(void) {
 	if (!ret)
 		ret = WM_ParsePairings(sysconf, sysconfLength);
 
-	log_printf("Wii Remote pairing cache result: %d\r\n", ret);
+	log_printf(LOG_VERBOSE, "Wii Remote pairing cache result: %d\r\n", ret);
 	ret = WC_ReadFile("/title/00000001/00000002/data/setting.txt", 256, &settings, &settingsLength);
 	if (!ret)
 		ret = WC_GetVideoMode(settings, settingsLength, sysconf, sysconfLength, &mode);
 	if (!ret)
 		ret = H_VISetModeTier(VI_MODE_CHOICE_SYS, mode);
 	if (ret)
-		log_printf("System video mode selection failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "System video mode selection failed: %d\r\n", ret);
 	ret = WC_GetModel(settings, settingsLength);
 	if (ret)
-		log_printf("Getting model identifier failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "Getting model identifier failed: %d\r\n", ret);
 
 
 	free(settings);

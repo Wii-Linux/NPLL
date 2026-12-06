@@ -181,11 +181,11 @@ static void usbgeckoLaunchPayload(void) {
 	int ret;
 
 	suppressOutput = false;
-	log_puts("Preparing to launch...");
+	log_puts(LOG_INFO, "Preparing to launch...");
 
 	ret = ELF_CheckValid(buf);
 	if (ret) {
-		log_printf("Invalid ELF: %d\r\n", ret);
+		log_printf(LOG_ERROR, "Invalid ELF: %d\r\n", ret);
 		free(buf);
 		buf = NULL;
 		usbgeckoResetState();
@@ -193,9 +193,9 @@ static void usbgeckoLaunchPayload(void) {
 	}
 
 	/* valid ELF, let's load it... */
-	log_puts("Launching ELF, goodbye!");
+	log_puts(LOG_INFO, "Launching ELF, goodbye!");
 	ret = ELF_LoadMem(buf);
-	log_printf("ELF launch failed: %d\r\n", ret);
+	log_printf(LOG_ERROR, "ELF launch failed: %d\r\n", ret);
 	free(buf);
 	buf = NULL;
 	usbgeckoResetState();
@@ -213,7 +213,7 @@ static void usbgeckoPoll(void *dummy) {
 		free(buf);
 		buf = NULL;
 		usbgeckoResetState();
-		log_puts("USB Gecko receive timed out");
+		log_puts(LOG_ERROR, "USB Gecko receive timed out");
 	}
 
 again:
@@ -268,7 +268,7 @@ again:
 		if (binSz > (16 * 1024 * 1024) || binSz <= sizeof(Elf32_Ehdr)) {
 			/* hey now you can't do that */
 			usbgeckoResetState();
-			log_printf("Cannot possibly receive binary of nonsense size: %u\r\n", binSz);
+			log_printf(LOG_ERROR, "Cannot possibly receive binary of nonsense size: %u\r\n", binSz);
 			break;
 		}
 
@@ -280,14 +280,14 @@ again:
 
 		if (!buf) {
 			usbgeckoResetState();
-			log_printf("Memory allocation for binary of size %u failed\r\n", binSz);
+			log_printf(LOG_ERROR, "Memory allocation for binary of size %u failed\r\n", binSz);
 			break;
 		}
 
 		memset(buf, 0, binSz);
 
 		/* yes, we can receive that */
-		log_printf("Receiving binary with size: %u...\r\n", binSz);
+		log_printf(LOG_INFO, "Receiving binary with size: %u...\r\n", binSz);
 		bufIdx = 0;
 		usbgeckoAck();
 		ret = usbgeckoReceivePayload();
@@ -298,7 +298,7 @@ again:
 			free(buf);
 			buf = NULL;
 			usbgeckoResetState();
-			log_printf("USB Gecko receive timed out after %u/%u bytes\r\n", received, expected);
+			log_printf(LOG_ERROR, "USB Gecko receive timed out after %u/%u bytes\r\n", received, expected);
 			break;
 		}
 		usbgeckoAck();

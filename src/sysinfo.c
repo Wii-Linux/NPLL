@@ -40,7 +40,7 @@ static uint decodeWiiDVDDevCode(u16 devCode) {
 	else if (devCode == DVD_DEVCODE_RVA)
 		return WII_VARIANT_NDEV;
 	else {
-		log_printf("Unknown DVD device code: 0x%04x\r\n", devCode);
+		log_printf(LOG_WARNING, "Unknown DVD device code: 0x%04x\r\n", devCode);
 		return 0;
 	}
 }
@@ -71,7 +71,7 @@ static void recalcVarGCN(void) {
 	 * config), try against everything.
 	 */
 	if (!hwPossible) {
-		log_puts("current variant is unknown, trying against everything possible");
+		log_puts(LOG_WARNING, "current variant is unknown, trying against everything possible");
 		hwPossible = targetGCN ?
 			(uint)GCN_VARIANT_ANY : targetWiiBC ?
 			(uint)WII_VARIANT_ANY : (uint)WII_U_VARIANT_ANY;
@@ -97,12 +97,12 @@ static void recalcVarGCN(void) {
 		else if (!strncmp(iplRev, "MPAL", 4))
 			iplPossible = GCN_VARIANT_DOL_002;
 		else {
-			log_printf("Unknown IPL revision: %s\r\n", iplRev);
+			log_printf(LOG_WARNING, "Unknown IPL revision: %s\r\n", iplRev);
 			iplPossible = 0;
 		}
 
 		if (!(iplPossible & hwPossible)) {
-			log_printf("iplPossible (%08x) has no overlap with hwPossible (%08x), ignoring it\r\n", iplPossible, hwPossible);
+			log_printf(LOG_WARNING, "iplPossible (%08x) has no overlap with hwPossible (%08x), ignoring it\r\n", iplPossible, hwPossible);
 			iplPossible = hwPossible;
 		}
 		iplPossible &= hwPossible;
@@ -123,7 +123,7 @@ static void recalcVarGCN(void) {
 			else if (devCode == DVD_DEVCODE_NR_RD)
 				dvdPossible = GCN_VARIANT_NR_RD;
 			else {
-				log_printf("Unknown DVD device code: 0x%04x\r\n", devCode);
+				log_printf(LOG_WARNING, "Unknown DVD device code: 0x%04x\r\n", devCode);
 				dvdPossible = 0;
 			}
 		}
@@ -136,7 +136,7 @@ static void recalcVarGCN(void) {
 
 
 		if (!(dvdPossible & hwPossible)) {
-			log_printf("dvdPossible (%08x) has no overlap with hwPossible (%08x), ignoring it\r\n", dvdPossible, hwPossible);
+			log_printf(LOG_WARNING, "dvdPossible (%08x) has no overlap with hwPossible (%08x), ignoring it\r\n", dvdPossible, hwPossible);
 			dvdPossible = hwPossible;
 		}
 		dvdPossible &= hwPossible;
@@ -176,7 +176,7 @@ static void recalcVarWii(void) {
 	 * config), try against everything.
 	 */
 	if (!hwPossible) {
-		log_puts("current variant is unknown, trying against everything possible");
+		log_puts(LOG_WARNING, "current variant is unknown, trying against everything possible");
 		hwPossible = targetWii ? (uint)WII_VARIANT_ANY : (uint)WII_U_VARIANT_ANY;
 	}
 
@@ -204,12 +204,12 @@ static void recalcVarWii(void) {
 		else if (!strncmp(nandModel, "RVT-005", 7))
 			nandPossible = WII_VARIANT_RVT_H;
 		else {
-			log_printf("Unknown model from SFFS setting.txt: %s\r\n", nandModel);
+			log_printf(LOG_WARNING, "Unknown model from SFFS setting.txt: %s\r\n", nandModel);
 			nandPossible = 0;
 		}
 
 		if (!(nandPossible & hwPossible)) {
-			log_printf("nandPossible (%08x) has no overlap with hwPossible (%08x), ignoring it\r\n", nandPossible, hwPossible);
+			log_printf(LOG_WARNING, "nandPossible (%08x) has no overlap with hwPossible (%08x), ignoring it\r\n", nandPossible, hwPossible);
 			nandPossible = hwPossible;
 		}
 		nandPossible &= hwPossible;
@@ -227,7 +227,7 @@ static void recalcVarWii(void) {
 
 
 		if (!(dvdPossible & hwPossible)) {
-			log_printf("dvdPossible (%08x) has no overlap with hwPossible (%08x), ignoring it\r\n", dvdPossible, hwPossible);
+			log_printf(LOG_WARNING, "dvdPossible (%08x) has no overlap with hwPossible (%08x), ignoring it\r\n", dvdPossible, hwPossible);
 			dvdPossible = hwPossible;
 		}
 		dvdPossible &= hwPossible;
@@ -262,7 +262,7 @@ static void recalcVarWiiU(void) {
 	 * config), try against everything.
 	 */
 	if (!hwPossible) {
-		log_puts("current variant is unknown, trying against everything possible");
+		log_puts(LOG_WARNING, "current variant is unknown, trying against everything possible");
 		hwPossible = (uint)WII_U_VARIANT_ANY;
 	}
 
@@ -275,12 +275,12 @@ static void recalcVarWiiU(void) {
 	else if (eepConsoleType == EEP_WIIU_BOARDCONFIG_CONSOLETYPE_CAT_DEV)
 		eepPossible = WII_U_VARIANT_CAT_DEV;
 	else {
-		log_printf("Unhandled eepConsoleType 0x%04x\r\n", eepConsoleType);
+		log_printf(LOG_WARNING, "Unhandled eepConsoleType 0x%04x\r\n", eepConsoleType);
 		eepPossible = 0;
 	}
 
 	if (!(eepPossible & hwPossible)) {
-		log_printf("eepPossible (%08x) has no overlap with hwPossible (%08x), ignoring it\r\n", eepPossible, hwPossible);
+		log_printf(LOG_WARNING, "eepPossible (%08x) has no overlap with hwPossible (%08x), ignoring it\r\n", eepPossible, hwPossible);
 		eepPossible = hwPossible;
 	}
 	eepPossible &= hwPossible;
@@ -291,12 +291,12 @@ static void recalcVarWiiU(void) {
 	else if (eMMCMiB > 29 * 1024 && eMMCMiB < 34 * 1024)
 		eMMCPossible = WII_U_VARIANT_WUP_101;
 	else {
-		log_printf("Weird eMMC size: %u MiB\r\n", eMMCMiB);
+		log_printf(LOG_WARNING, "Weird eMMC size: %u MiB\r\n", eMMCMiB);
 		eMMCPossible = 0;
 	}
 
 	if (!(eMMCPossible & hwPossible)) {
-		log_printf("eMMCPossible (%08x) has no overlap with hwPossible (%08x), ignoring it\r\n", eMMCPossible, hwPossible);
+		log_printf(LOG_WARNING, "eMMCPossible (%08x) has no overlap with hwPossible (%08x), ignoring it\r\n", eMMCPossible, hwPossible);
 		eMMCPossible = hwPossible;
 	}
 	eMMCPossible &= hwPossible;

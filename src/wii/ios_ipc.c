@@ -36,7 +36,7 @@ static int ipc_wait_ack(void) {
 	u64 tb = mftb();
 	while ((HW_IPC_PPCCTRL & 0x22) != 0x22) {
 		if (T_HasElapsed(tb, ipcTimeoutUs)) {
-			log_printf("Timeout waiting for IOS ack\r\n");
+			log_printf(LOG_ERROR, "Timeout waiting for IOS ack\r\n");
 			return -1;
 		}
 	}
@@ -49,7 +49,7 @@ static int ipc_wait_reply(void) {
 	u64 tb = mftb();
 	while ((HW_IPC_PPCCTRL & 0x14) != 0x14) {
 		if (T_HasElapsed(tb, ipcTimeoutUs)) {
-			log_printf("Timeout waiting for IOS reply\r\n");
+			log_printf(LOG_ERROR, "Timeout waiting for IOS reply\r\n");
 			return -1;
 		}
 	}
@@ -98,7 +98,7 @@ static struct ipc *ipc_alloc(void) {
 	}
 
 	/* everything is stuck; recycle the oldest abandoned one and accept the risk */
-	log_printf("IPC ring exhausted, recycling abandoned slot %u\r\n", oldest);
+	log_printf(LOG_WARNING, "IPC ring exhausted, recycling abandoned slot %u\r\n", oldest);
 	slotState[oldest] = SLOT_BUSY;
 	memset(&ipcRing[oldest], 0, sizeof(ipcRing[oldest]));
 	return &ipcRing[oldest];
@@ -128,14 +128,14 @@ static void ipc_stray_reply(u32 reply) {
 			continue;
 
 		if (slotState[i] == SLOT_ABANDONED) {
-			log_printf("Late IPC reply for abandoned slot %u, dropping\r\n", i);
+			log_printf(LOG_WARNING, "Late IPC reply for abandoned slot %u, dropping\r\n", i);
 			slotState[i] = SLOT_FREE;
 		}
 		else
-			log_printf("Unexpected IPC reply for slot %u (state %u)\r\n", i, slotState[i]);
+			log_printf(LOG_WARNING, "Unexpected IPC reply for slot %u (state %u)\r\n", i, slotState[i]);
 		return;
 	}
-	log_printf("Ignoring unknown IPC reply @ 0x%08x\r\n", reply);
+	log_printf(LOG_WARNING, "Ignoring unknown IPC reply @ 0x%08x\r\n", reply);
 }
 
 /* get rid of ack/reply flags left over from whatever ran before us */
@@ -384,10 +384,10 @@ void IOS_Reset(void) {
 	HW_IPC_PPCCTRL = 0x38;
 
 
-	log_printf("Closing file descriptors");
+	log_printf(LOG_VERBOSE, "Closing file descriptors");
 	for (i = 0; i < 32; i++) {
 		IOS_Close(i);
-		_log_printf(".");
+		_log_cont_printf(LOG_VERBOSE, ".");
 	}
-	_log_puts(" Done.");
+	_log_cont_puts(LOG_VERBOSE, " Done.");
 }

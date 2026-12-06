@@ -31,14 +31,14 @@ int ES_Init(void) {
 
 	while (retries--) {
 		esFd = IOS_Open("/dev/es", IOS_MODE_NONE);
-		log_printf("/dev/es fd: %d\r\n", esFd);
+		log_printf(LOG_VERBOSE, "/dev/es fd: %d\r\n", esFd);
 		if (esFd != 0) /* not just < 0, because /dev/es should be our first fd */
 			goto failed;
 
 		/* success opening it, but can we do trivial commands to actually use it? */
 		#if 0 /* FIXME: always fails with -1017 (Invalid Argument) */
 		ret = ES_GetTitleID(&titleID);
-		log_printf("ES_GetTitleID ret=%d, titleID=0x%016llx, &titleID=0x%08x\r\n", ret, titleID, &titleID);
+		log_printf(LOG_VERBOSE, "ES_GetTitleID ret=%d, titleID=0x%016llx, &titleID=0x%08x\r\n", ret, titleID, &titleID);
 		if (ret != 0)
 			goto failed;
 		#endif
@@ -48,12 +48,12 @@ int ES_Init(void) {
 		/* poison the output: ret=0 with it untouched/implausible means we read someone else's reply */
 		num_tikviews = 0xdeadbeef;
 		ret = ES_GetTikViewsCount(iosVer, &num_tikviews);
-		log_printf("ES_GetTikViewsCount ret=%d, num=%u\r\n", ret, num_tikviews);
+		log_printf(LOG_VERBOSE, "ES_GetTikViewsCount ret=%d, num=%u\r\n", ret, num_tikviews);
 		if (ret != 0 || num_tikviews == 0xdeadbeef)
 			goto failed;
 		if (num_tikviews > 0 && num_tikviews <= (sizeof(tikviews) / sizeof(tikviews[0]))) {
 			ret = ES_GetTikViews(iosVer, tikviews, num_tikviews);
-			log_printf("ES_GetTikViews ret=%d\r\n", ret);
+			log_printf(LOG_VERBOSE, "ES_GetTikViews ret=%d\r\n", ret);
 			if (ret != 0)
 				goto failed;
 		}

@@ -67,7 +67,7 @@ static void rswIRQHandler(enum irqDev dev) {
 	if (pressed == nowPressed) /* nothing to do */
 		return;
 
-	log_printf("RSW IRQ, pressed=%d, nowPressed=%d, selected=%d\r\n", pressed, nowPressed, selected);
+	log_printf(LOG_VERBOSE, "RSW IRQ, pressed=%d, nowPressed=%d, selected=%d\r\n", pressed, nowPressed, selected);
 	if (!pressed && nowPressed) {
 		pressed = true;
 		selected = false;

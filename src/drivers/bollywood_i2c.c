@@ -71,7 +71,7 @@ static int waitForCompletion(struct i2cEng *eng, u32 status) {
 	while (true) {
 		pending = *eng->intStatus;
 		if (pending & eng->errors) {
-			log_printf("I2C transfer error: regs=%08x status=%08x\r\n", (u32)eng->regs, pending);
+			log_printf(LOG_ERROR, "I2C transfer error: regs=%08x status=%08x\r\n", (u32)eng->regs, pending);
 			*eng->intStatus = pending & (eng->errors | eng->writeDone | eng->readDone);
 			sync();
 			return -EIO;
@@ -79,7 +79,7 @@ static int waitForCompletion(struct i2cEng *eng, u32 status) {
 		if (pending & status)
 			break;
 		if (T_HasElapsed(start, I2C_TIMEOUT_US)) {
-			log_printf("I2C timeout: regs=%08x want=%08x ctrl=%08x wrdata=%08x "
+			log_printf(LOG_ERROR, "I2C timeout: regs=%08x want=%08x ctrl=%08x wrdata=%08x "
 				"wren=%08x rddata=%08x intsts=%08x\r\n",
 				(u32)eng->regs, status, eng->regs->ctrl,
 				eng->regs->wrdata, eng->regs->wren,
@@ -113,7 +113,7 @@ static int i2cEngTransfer(struct i2cController *controller, struct i2cMsg *msgs,
 				break;
 
 			if (controller->bus == I2C_BUS_SMC && ((regs->rddata >> 16) & 0xff) < msgs[i].len) {
-				log_puts("SMC I2C receive FIFO shorter than requested");
+				log_puts(LOG_ERROR, "SMC I2C receive FIFO shorter than requested");
 				ret = -EIO;
 				break;
 			}

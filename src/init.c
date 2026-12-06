@@ -77,7 +77,7 @@ void __attribute__((noreturn)) init(void) {
 			GCN_VARIANT_ANY_48M : H_MEM1Size == MEM1_SIZE_GCN ?
 			GCN_VARIANT_ANY_24M : GCN_VARIANT_UNKNOWN;
 
-		_log_puts((H_ConsoleInfo.gcn.variant == GCN_VARIANT_ANY_48M) ?
+		_log_puts(LOG_INFO, "INIT", (H_ConsoleInfo.gcn.variant == GCN_VARIANT_ANY_48M) ?
 			"Detected hardware: Nintendo GameCube (GDEV/GBOX/TDEV)" : H_ConsoleInfo.gcn.variant == GCN_VARIANT_ANY_24M ?
 			"Detected hardware: Nintendo GameCube (DOL-001/DOL-101/NR Reader/NPDP Reader)" : "Detected hardware: Nintendo GameCube (unknown)");
 		T_Init();
@@ -96,7 +96,7 @@ void __attribute__((noreturn)) init(void) {
 	 * once we've gained AHBPROT perms in H_InitWii.
 	 */
 	if ((lt_chiprevid & 0xFFFF0000) != 0xCAFE0000) {
-		_log_puts("Detected hardware: Nintendo Wii");
+		_log_puts(LOG_INFO, "INIT", "Detected hardware: Nintendo Wii");
 detectedWii:
 		M_ScrapeMIConfig();
 		/* Pessimistic guess; once we perms in AHBPROT we can extract it from the DDR controller */
@@ -121,14 +121,14 @@ detectedWii:
 		/* we don't detect Wii U stuff yet, just assume retail */
 		H_ConsoleInfo.wiiu.variant = WII_U_VARIANT_ANY_RETAIL;
 		L_MoveToWiiUMEM2();
-		_log_puts("Detected hardware: Nintendo Wii U (native)");
+		_log_puts(LOG_INFO, "INIT", "Detected hardware: Nintendo Wii U (native)");
 		T_Init();
 		CPU_Init();
 		H_InitWiiU();
 		__builtin_unreachable();
 	}
 	else {
-		_log_puts("Detected hardware: Nintendo Wii U (vWii)");
+		_log_puts(LOG_INFO, "INIT", "Detected hardware: Nintendo Wii U (vWii)");
 		H_ConsoleInfo.hwCfg = CONSOLE_TYPE_WII;
 		H_ConsoleInfo.physConsole = CONSOLE_TYPE_WII_U;
 		H_ConsoleInfo.soc = SOC_TYPE_LATTE;
@@ -159,7 +159,7 @@ void __attribute__((noreturn)) I_InitCommon(void) {
 	USB_Start();
 	D_WaitForInit();
 	TH_BootComplete();
-	_log_puts("Driver initialization done, entering mainLoop");
+	_log_puts(LOG_INFO, "INIT", "Driver initialization done, entering mainLoop");
 	mainLoop();
 	__builtin_unreachable();
 }

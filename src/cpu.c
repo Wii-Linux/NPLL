@@ -35,12 +35,12 @@ void CPU_L2Enable(void) {
 	u32 l2cr, scratch;
 
 	/* invalidate and enable L2$ */
-	log_puts("disable L1I$");
+	log_puts(LOG_VERBOSE, "disable L1I$");
 	mtspr(HID0, mfspr(HID0) & ~HID0_ICE); sync();
-	log_puts("disabling");
+	log_puts(LOG_VERBOSE, "disabling");
 	mtspr(L2CR, 0); sync();
 	l2cr = L2CR_L2I;
-	log_puts("invalidating");
+	log_puts(LOG_VERBOSE, "invalidating");
 	asm volatile(
 		"mtspr 1017, %0\n" /* L2CR */
 		"wait_inval_enable:\n"
@@ -52,13 +52,13 @@ void CPU_L2Enable(void) {
 	);
 
 	mtspr(L2CR, L2CR_L2I); sync();
-	log_puts("waiting on inval");
+	log_puts(LOG_VERBOSE, "waiting on inval");
 	while (mfspr(L2CR) & L2CR_L2IP) barrier();
-	log_puts("disabling");
+	log_puts(LOG_VERBOSE, "disabling");
 	mtspr(L2CR, 0); sync();
-	log_puts("enabling");
+	log_puts(LOG_VERBOSE, "enabling");
 	mtspr(L2CR, L2CR_L2E);
-	log_puts("enabling L1I$");
+	log_puts(LOG_VERBOSE, "enabling L1I$");
 	mtspr(HID0, mfspr(HID0) | HID0_ICE); sync();
 }
 
@@ -140,7 +140,7 @@ static void detectCPU(void) {
 }
 
 void CPU_Init(void) {
-	log_puts("hid");
+	log_puts(LOG_VERBOSE, "hid");
 	/* clean up the CPU state (mainly trying to repair crap libogc does), doesn't really have anywhere better to go */
 	/* DPM/NHR on, BHT/BTIC/DCFA/SPD off */
 	mtspr(HID0, (mfspr(HID0) & ~(HID0_BHT | HID0_BTIC | HID0_DCFA | HID0_SPD | HID0_DPM)) | HID0_NHR);

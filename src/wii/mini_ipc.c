@@ -113,20 +113,20 @@ enum MINI_Err MINI_Init(void) {
 
 	state.cur_tag = 1;
 
-	log_printf("initial in tail: %d, out head: %d\r\n", state.in_tail, state.out_head);
+	log_printf(LOG_VERBOSE, "initial in tail: %d, out head: %d\r\n", state.in_tail, state.out_head);
 
-	log_puts("running trivial tests:");
+	log_puts(LOG_VERBOSE, "running trivial tests:");
 	initialized = true;
 	ret = MINI_IPCExchange(&req, IPC_MINI_CODE_PING, 6, 3, 0);
-	log_printf(" * fast ping: %d\r\n", ret);
+	log_printf(LOG_VERBOSE, " * fast ping: %d\r\n", ret);
 	if (ret != MINI_OK)
 		return ret;
 	ret = MINI_IPCExchange(&req, IPC_MINI_CODE_SLWPING, 400, 3, 0);
-	log_printf(" * slow ping: %d\r\n", ret);
+	log_printf(LOG_VERBOSE, " * slow ping: %d\r\n", ret);
 	if (ret != MINI_OK)
 		return ret;
 	ret = MINI_IPCExchange(&req, IPC_MINI_CODE_GETVERS, 6, 3, 0);
-	log_printf(" * getvers: %d (version: 0x%08x)\r\n", ret, req.args[0]);
+	log_printf(LOG_VERBOSE, " * getvers: %d (version: 0x%08x)\r\n", ret, req.args[0]);
 	if (ret != MINI_OK)
 		return ret;
 
@@ -179,17 +179,17 @@ enum MINI_Err MINI_IPCVpost(u32 code, u32 tag, uint num_args, va_list args) {
 	assert(num_args <= 6);
 
 	if (inqueue_full()) {
-		log_puts("in queue full, this might be bad...");
+		log_puts(LOG_WARNING, "in queue full, this might be bad...");
 		while (inqueue_full()) {
 			mdelay(5);
 			i++;
 			if (i > 200 && i % 200 == 0) {
-				log_printf("Starlet is probably stuck!  Still waiting on inhead %d != %d\r\n",
+				log_printf(LOG_WARNING, "Starlet is probably stuck!  Still waiting on inhead %d != %d\r\n",
 						peek_inhead(), ((state.in_tail + 1) & (state.in_size - 1)));
 			}
 			/* if Starlet can't process 1 IPC message in 10 entire seconds, it's definetly hosed */
 			if (i > 10000) {
-				log_puts("abandoning all hope for submitting this request, "
+				log_puts(LOG_ERROR, "abandoning all hope for submitting this request, "
 					"Starlet is locked up; please reboot the system to restore functionality.");
 				return MINI_TIMEOUT;
 			}
@@ -250,11 +250,11 @@ enum MINI_Err MINI_IPCRecv(struct ipc_request_mini *req, uint max_attempts) {
 		/* one "attempt" is still 5ms worth of polling */
 		i++;
 		if (i > 200 && i % 200 == 0) {
-			log_printf("Starlet might be stuck!  Still waiting on outtail %d == %d\r\n",
+			log_printf(LOG_WARNING, "Starlet might be stuck!  Still waiting on outtail %d == %d\r\n",
 				peek_outtail(), state.out_head);
 		}
 		if (i > 10000) {
-			log_puts("abandoning all hope for receiving this request, "
+			log_puts(LOG_ERROR, "abandoning all hope for receiving this request, "
 				"Starlet is locked up; please reboot the system to restore functionality.");
 			memset(req, 0, sizeof(struct ipc_request_mini));
 			return MINI_TIMEOUT;
@@ -285,7 +285,7 @@ enum MINI_Err MINI_IPCRecvTagged(struct ipc_request_mini *req, u32 code, u32 tag
 	if (error)
 		return error;
 	while (req->code != code || req->tag != tag) {
-		log_printf("Got response with wrong info!  Expecting: code=%d, tag=%d; Received: code=%d, tag=%d\r\n", code, tag, req->code, req->tag);
+		log_printf(LOG_ERROR, "Got response with wrong info!  Expecting: code=%d, tag=%d; Received: code=%d, tag=%d\r\n", code, tag, req->code, req->tag);
 		error = MINI_TIMEOUT;
 
 		max_attempts--;

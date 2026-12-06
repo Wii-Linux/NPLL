@@ -16,6 +16,7 @@
 #include <npll/cache.h>
 #include <npll/cpu.h>
 #include <npll/irq.h>
+#include <npll/log_internal.h>
 #include <npll/panic.h>
 #include <npll/timer.h>
 #include <npll/thread.h>
@@ -28,13 +29,13 @@ extern u32 exception_handler_hi, exception_handler_lo;
 static void dump_stack_trace(u32 *sp) {
 	u32 prev_sp, lr;
 	int depth;
-	printf("Stack trace:\n");
+	_log_cont_printf(LOG_FATAL, "Stack trace:\n");
 
 	for (depth = 0; sp && depth < 32; depth++) {
 		prev_sp = sp[0];
 		lr = sp[1];
 
-		printf("  #%d  SP=0x%08x  LR=0x%08x\r\n", depth, (u32)(uintptr_t)sp, lr);
+		_log_cont_printf(LOG_FATAL, "  #%d  SP=0x%08x  LR=0x%08x\r\n", depth, (u32)(uintptr_t)sp, lr);
 
 		// sanity checks
 		if (prev_sp <= (uintptr_t)sp || prev_sp == 0 || prev_sp == 0xffffffff)
@@ -80,17 +81,18 @@ void __attribute__((noreturn)) E_Handler(int exception) {
 		__builtin_unreachable();
 	}
 
-	printf("\r\nException %04x occurred!\r\n", exception);
+	L_Method = LOG_METHOD_ALL_ODEV;
+	_log_printf(LOG_FATAL, "EXC", "\r\nException %04x occurred!\r\n", exception);
 
 	sp = frame->gpr[1];
 
-	printf("\r\n R0..R7    R8..R15  R16..R23  R24..R31\r\n");
+	_log_cont_printf(LOG_FATAL, "\r\n R0..R7    R8..R15  R16..R23  R24..R31\r\n");
 	for (i = 0; i < 8; i++)
-		printf("%08x  %08x  %08x  %08x\r\n", frame->gpr[0 + i], frame->gpr[8 + i], frame->gpr[16 + i], frame->gpr[24 + i]);
+		_log_cont_printf(LOG_FATAL, "%08x  %08x  %08x  %08x\r\n", frame->gpr[0 + i], frame->gpr[8 + i], frame->gpr[16 + i], frame->gpr[24 + i]);
 
-	printf("\r\n CR/XER    LR/CTR  SRR0/SRR1 DAR/DSISR\r\n");
-	printf("%08x  %08x  %08x  %08x\r\n", frame->cr, frame->lr, frame->srr0, frame->dar);
-	printf("%08x  %08x  %08x  %08x\r\n", frame->xer, frame->ctr, frame->srr1, frame->dsisr);
+	_log_cont_printf(LOG_FATAL, "\r\n CR/XER    LR/CTR  SRR0/SRR1 DAR/DSISR\r\n");
+	_log_cont_printf(LOG_FATAL, "%08x  %08x  %08x  %08x\r\n", frame->cr, frame->lr, frame->srr0, frame->dar);
+	_log_cont_printf(LOG_FATAL, "%08x  %08x  %08x  %08x\r\n", frame->xer, frame->ctr, frame->srr1, frame->dsisr);
 
 	dump_stack_trace((u32 *)sp);
 

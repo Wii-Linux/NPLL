@@ -127,23 +127,23 @@ static bool fatProbe(struct filesystem *fs, struct partition *part) {
 
 	ret = B_Read(part, vbr, 512, 0);
 	if (ret != 512) {
-		log_printf("fatProbe: B_Read returned %d\r\n", ret);
+		log_printf(LOG_ERROR, "fatProbe: B_Read returned %d\r\n", ret);
 		return false;
 	}
 
 	ret = check_fs(vbr);
-	log_printf("check fs ret: %d\r\n", ret);
+	log_printf(LOG_VERBOSE, "check fs ret: %d\r\n", ret);
 	switch (ret) {
 	case 0: {
 		if (fs == &FS_FAT) {
-			log_puts("Found FAT VBR");
+			log_puts(LOG_VERBOSE, "Found FAT VBR");
 			return true;
 		}
 		else return false;
 	}
 	case 1: {
 		if (fs == &FS_exFAT) {
-			log_puts("Found exFAT VBR");
+			log_puts(LOG_VERBOSE, "Found exFAT VBR");
 			return true;
 		}
 		else return false;
@@ -172,7 +172,7 @@ static int fatMount(struct filesystem *fs, struct partition *part) {
 	/* actually mount it */
 	ret = f_mount(&fatfsObj, "0", 1);
 	if (ret) {
-		log_printf("f_mount failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "f_mount failed: %d\r\n", ret);
 		return -1;
 	}
 
@@ -243,7 +243,7 @@ static void fatClose(struct filesystem *fs, int fd) {
 	VALIDATE_FD();
 	fr = f_close(&openFiles[fd]);
 	if (fr != FR_OK)
-		log_printf("f_close returned weird %d\r\n", fr);
+		log_printf(LOG_WARNING, "f_close returned weird %d\r\n", fr);
 
 	memset(&openFiles[fd], 0, sizeof(FIL));
 }

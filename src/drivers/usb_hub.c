@@ -98,7 +98,7 @@ static void hubDetachPort(struct usbHub *hub, uint port) {
 
 	USB_DisconnectDevice(hub->children[port]);
 	hub->children[port] = NULL;
-	log_printf("bus %u hub %u port %u disconnected\r\n", hub->interface->device->hc->bus, hub->interface->device->address, port + 1u);
+	log_printf(LOG_INFO, "bus %u hub %u port %u disconnected\r\n", hub->interface->device->hc->bus, hub->interface->device->address, port + 1u);
 }
 
 static void hubHandlePort(struct usbHub *hub, uint port) {
@@ -124,14 +124,14 @@ static void hubHandlePort(struct usbHub *hub, uint port) {
 		msleep(100);
 		ret = hubResetPort(hub, port, &speed);
 		if (ret) {
-			log_printf("bus %u hub %u port %u reset failed: %d\r\n", hub->interface->device->hc->bus, hub->interface->device->address, port + 1, ret);
+			log_printf(LOG_ERROR, "bus %u hub %u port %u reset failed: %d\r\n", hub->interface->device->hc->bus, hub->interface->device->address, port + 1, ret);
 			return;
 		}
 		msleep(10);
 
 		ret = USB_EnumerateChild(hub->interface->device, port, speed, &hub->children[port]);
 		if (ret)
-			log_printf("bus %u hub %u port %u enumeration failed: %d\r\n", hub->interface->device->hc->bus, hub->interface->device->address, port + 1, ret);
+			log_printf(LOG_ERROR, "bus %u hub %u port %u enumeration failed: %d\r\n", hub->interface->device->hc->bus, hub->interface->device->address, port + 1, ret);
 	}
 
 	if (status.change & USB_PORT_STAT_C_ENABLE)
@@ -168,7 +168,7 @@ static void hubPoll(void *data) {
 		}
 		if (ret < 0) {
 			if (!hub->errorLogged)
-				log_printf("hub interrupt poll failed: %d\r\n", ret);
+				log_printf(LOG_ERROR, "hub interrupt poll failed: %d\r\n", ret);
 			hub->errorLogged = true;
 			continue;
 		}
@@ -244,7 +244,7 @@ static int hubProbe(struct usbInterface *interface, const struct usbDeviceId *id
 		return ret;
 	}
 	interface->driverData = hub;
-	log_printf("hub bound on bus %u address %u, %u ports\r\n", interface->device->hc->bus, interface->device->address, hub->numPorts);
+	log_printf(LOG_INFO, "hub bound on bus %u address %u, %u ports\r\n", interface->device->hc->bus, interface->device->address, hub->numPorts);
 
 	/*
 	 * A child may have been attached before this hub was configured, in

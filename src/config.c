@@ -167,19 +167,19 @@ static void gumbootSelectedCB(struct menuEntry *entry) {
 	if (FS_MountedPartition != part || FS_Mounted != fs) {
 		ret = FS_Mount(fs, part);
 		if (ret != 0) {
-			log_printf("FS_Mount failed: %d\r\n", ret);
+			log_printf(LOG_ERROR, "FS_Mount failed: %d\r\n", ret);
 			return;
 		}
 	}
 
 	fd = FS_Open(path);
 	if (fd < 0) {
-		log_printf("FS_Open failed: %d\r\n", fd);
+		log_printf(LOG_ERROR, "FS_Open failed: %d\r\n", fd);
 		return;
 	}
 
 	ret = ELF_LoadFile(fd); /* does not return on success */
-	log_printf("ELF_LoadFile failed: %d\r\n", ret);
+	log_printf(LOG_ERROR, "ELF_LoadFile failed: %d\r\n", ret);
 }
 
 #define FINALIZE_GB_ENTRY() \
@@ -215,7 +215,7 @@ static int gumbootProbe(struct menuEntry **entriesOut, int *timeoutOut, uint *de
 
 	size = FS_GetSize(fd);
 	if (size <= 0) {
-		log_printf("FS_GetSize on gumboot/gumboot.lst failed: %zd\r\n", size);
+		log_printf(LOG_ERROR, "FS_GetSize on gumboot/gumboot.lst failed: %zd\r\n", size);
 		FS_Close(fd);
 		return -1;
 	}
@@ -223,7 +223,7 @@ static int gumbootProbe(struct menuEntry **entriesOut, int *timeoutOut, uint *de
 	file = malloc((size_t)size + 1);
 	ret = FS_Read(fd, file, (size_t)size);
 	if (ret != size) {
-		log_printf("FS_Read on gumboot/gumboot.lst failed: %zd\r\n", ret);
+		log_printf(LOG_ERROR, "FS_Read on gumboot/gumboot.lst failed: %zd\r\n", ret);
 		free(file);
 		FS_Close(fd);
 		return -1;
@@ -269,13 +269,13 @@ static int gumbootProbe(struct menuEntry **entriesOut, int *timeoutOut, uint *de
 		}
 
 		else if (!isInEntry && !memcmp(curLine, "video ", 6)) {
-			log_puts("skipping unsupported directive \"video\"");
+			log_puts(LOG_WARNING, "skipping unsupported directive \"video\"");
 			skipToEndOfLine = true;
 			cur += 6;
 			continue;
 		}
 		else if (!isInEntry && !memcmp(curLine, "color ", 6)) {
-			log_puts("skipping unsupported directive \"color\"");
+			log_puts(LOG_WARNING, "skipping unsupported directive \"color\"");
 			skipToEndOfLine = true;
 			cur += 6;
 			continue;
@@ -311,7 +311,7 @@ static int gumbootProbe(struct menuEntry **entriesOut, int *timeoutOut, uint *de
 			if (*cur == '\r' || *cur == '\n')
 				continue;
 			else if (*cur != '/') {
-				log_printf("Garbage 'root' directive @ line %d:%d (offset %d)\r\n", lineNum, (int)((uintptr_t)cur - (uintptr_t)curLine), (int)((uintptr_t)cur - (uintptr_t)file));
+				log_printf(LOG_WARNING, "Garbage 'root' directive @ line %d:%d (offset %d)\r\n", lineNum, (int)((uintptr_t)cur - (uintptr_t)curLine), (int)((uintptr_t)cur - (uintptr_t)file));
 				while (numEntries)
 					free((char *)entries[--numEntries].data[DATA_IDX_GB_PATH]);
 				free(entries);
@@ -324,7 +324,7 @@ static int gumbootProbe(struct menuEntry **entriesOut, int *timeoutOut, uint *de
 		else if (isInEntry && !memcmp(curLine, "\tkernel ", 8)) {
 			cur += 8;
 			if (*cur != '/') {
-				log_printf("Garbage 'kernel' directive @ line %d:%d (offset %d)\r\n", lineNum, (int)((uintptr_t)cur - (uintptr_t)curLine), (int)((uintptr_t)cur - (uintptr_t)file));
+				log_printf(LOG_WARNING, "Garbage 'kernel' directive @ line %d:%d (offset %d)\r\n", lineNum, (int)((uintptr_t)cur - (uintptr_t)curLine), (int)((uintptr_t)cur - (uintptr_t)file));
 				while (numEntries)
 					free((char *)entries[--numEntries].data[DATA_IDX_GB_PATH]);
 				free(entries);
@@ -337,25 +337,25 @@ static int gumbootProbe(struct menuEntry **entriesOut, int *timeoutOut, uint *de
 			continue;
 		}
 		else if (isInEntry && !memcmp(curLine, "\tbrowse", 7)) {
-			log_puts("skipping unsupported directive \"browse\"");
+			log_puts(LOG_WARNING, "skipping unsupported directive \"browse\"");
 			skipToEndOfLine = true;
 			cur += 7;
 			continue;
 		}
 		else if (isInEntry && !memcmp(curLine, "\treboot", 7)) {
-			log_puts("skipping unsupported directive \"reboot\"");
+			log_puts(LOG_WARNING, "skipping unsupported directive \"reboot\"");
 			skipToEndOfLine = true;
 			cur += 7;
 			continue;
 		}
 		else if (isInEntry && !memcmp(curLine, "\tpoweroff", 9)) {
-			log_puts("skipping unsupported directive \"poweroff\"");
+			log_puts(LOG_WARNING, "skipping unsupported directive \"poweroff\"");
 			skipToEndOfLine = true;
 			cur += 9;
 			continue;
 		}
 		else {
-			log_printf("Garbage in config file @ line %d:%d (offset %d)\r\n", lineNum, (int)((uintptr_t)cur - (uintptr_t)curLine), (int)((uintptr_t)cur - (uintptr_t)file));
+			log_printf(LOG_WARNING, "Garbage in config file @ line %d:%d (offset %d)\r\n", lineNum, (int)((uintptr_t)cur - (uintptr_t)curLine), (int)((uintptr_t)cur - (uintptr_t)file));
 			while (numEntries)
 				free((char *)entries[--numEntries].data[DATA_IDX_GB_PATH]);
 			free(entries);
@@ -505,7 +505,7 @@ static int parseTypeValue(struct npllEntry *e, const char *val) {
 		else if (TOK_EQ(tok, tl, "linux_loader_cmdline"))
 			e->mods |= NPLL_MOD_LINUX_LDR_CMDLINE;
 		else {
-			log_printf("warn: unknown type token in '%s'\r\n", val);
+			log_printf(LOG_WARNING, "unknown type token in '%s'\r\n", val);
 			return -1;
 		}
 	}
@@ -513,7 +513,7 @@ static int parseTypeValue(struct npllEntry *e, const char *val) {
 	return primarySet ? 0 : -1;
 
 multi:
-	log_printf("warn: multiple primary types in '%s'\r\n", val);
+	log_printf(LOG_WARNING, "multiple primary types in '%s'\r\n", val);
 	return -1;
 }
 
@@ -542,7 +542,7 @@ static bool parsePlatformsValue(struct npllEntry *e, const char *val) {
 				e->platformMatch = true;
 		}
 		else
-			log_printf("warn: unknown platform token in '%s'\r\n", val);
+			log_printf(LOG_WARNING, "unknown platform token in '%s'\r\n", val);
 	}
 
 	return anyValid;
@@ -596,7 +596,7 @@ static bool validateNPLLEntry(struct npllEntry *e) {
 	bool needsExec = false;
 
 	if (!e->id || !e->name) {
-		log_printf("warn: entry missing id or name; dropping\r\n");
+		log_printf(LOG_WARNING, "entry missing id or name; dropping\r\n");
 		return false;
 	}
 
@@ -605,23 +605,23 @@ static bool validateNPLLEntry(struct npllEntry *e) {
 		return false;
 
 	if (e->type == NPLL_TYPE_NONE) {
-		log_printf("warn: entry '%s' has no usable type_%s; dropping\r\n", e->id, curPlatformName());
+		log_printf(LOG_WARNING, "entry '%s' has no usable type_%s; dropping\r\n", e->id, curPlatformName());
 		return false;
 	}
 
 	/* modifier-platform restrictions */
 	if ((e->mods & NPLL_MOD_IOS) && H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII && e->type != NPLL_TYPE_CHANNEL) {
-		log_printf("warn: entry '%s' uses 'ios' modifier outside Wii; dropping\r\n", e->id);
+		log_printf(LOG_WARNING, "entry '%s' uses 'ios' modifier outside Wii; dropping\r\n", e->id);
 		return false;
 	}
 	if ((e->mods & NPLL_MOD_MINI_SD) && H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII) {
-		log_printf("warn: entry '%s' uses 'minisd' modifier outside Wii; dropping\r\n", e->id);
+		log_printf(LOG_WARNING, "entry '%s' uses 'minisd' modifier outside Wii; dropping\r\n", e->id);
 		return false;
 	}
 
 	/* reloading IOS replaces MINI, so 'minisd' (which asks MINI for things) cannot coexist with 'ios' */
 	if ((e->mods & NPLL_MOD_IOS) && (e->mods & NPLL_MOD_MINI_SD)) {
-		log_printf("warn: entry '%s' uses both 'ios' and 'minisd' modifiers (mutually exclusive); dropping\r\n", e->id);
+		log_printf(LOG_WARNING, "entry '%s' uses both 'ios' and 'minisd' modifiers (mutually exclusive); dropping\r\n", e->id);
 		return false;
 	}
 
@@ -634,7 +634,7 @@ static bool validateNPLLEntry(struct npllEntry *e) {
 
 	case NPLL_TYPE_CHANNEL:
 		if (!e->titleidHi && !e->titleidLo) {
-			log_printf("warn: channel entry '%s' missing titleid; dropping\r\n", e->id);
+			log_printf(LOG_WARNING, "channel entry '%s' missing titleid; dropping\r\n", e->id);
 			return false;
 		}
 		break;
@@ -645,33 +645,33 @@ static bool validateNPLLEntry(struct npllEntry *e) {
 
 	if (needsExec) {
 		if (!e->execPath) {
-			log_printf("warn: entry '%s' missing exec_%s; dropping\r\n", e->id, curPlatformName());
+			log_printf(LOG_WARNING, "entry '%s' missing exec_%s; dropping\r\n", e->id, curPlatformName());
 			return false;
 		}
 		if (!pathSyntaxOk(e->execPath)) {
-			log_printf("warn: entry '%s' has bad exec path '%s'; dropping\r\n", e->id, e->execPath);
+			log_printf(LOG_WARNING, "entry '%s' has bad exec path '%s'; dropping\r\n", e->id, e->execPath);
 			return false;
 		}
 	}
 
 	if (e->type == NPLL_TYPE_LINUX) {
 		if (e->initrdPath && !pathSyntaxOk(e->initrdPath)) {
-			log_printf("warn: entry '%s' has bad initrd path; dropping\r\n", e->id);
+			log_printf(LOG_WARNING, "entry '%s' has bad initrd path; dropping\r\n", e->id);
 			return false;
 		}
 		if (e->dtbPath && !pathSyntaxOk(e->dtbPath)) {
-			log_printf("warn: entry '%s' has bad dtb path; dropping\r\n", e->id);
+			log_printf(LOG_WARNING, "entry '%s' has bad dtb path; dropping\r\n", e->id);
 			return false;
 		}
 		if (e->cmdline && !e->dtbPath && !(e->mods & (NPLL_MOD_DKP_CMDLINE | NPLL_MOD_LINUX_LDR_CMDLINE))) {
-			log_printf("warn: entry '%s' has cmdline but no dtb and no cmdline modifier; dropping\r\n", e->id);
+			log_printf(LOG_WARNING, "entry '%s' has cmdline but no dtb and no cmdline modifier; dropping\r\n", e->id);
 			return false;
 		}
 	}
 
 	if (e->mods & NPLL_MOD_IOS) {
 		if (!e->seenIOSKey && e->type != NPLL_TYPE_CHANNEL) {
-			log_printf("warn: entry '%s' uses 'ios' modifier but missing 'ios' key; dropping\r\n", e->id);
+			log_printf(LOG_WARNING, "entry '%s' uses 'ios' modifier but missing 'ios' key; dropping\r\n", e->id);
 			return false;
 		}
 	}
@@ -733,7 +733,7 @@ static void finalizeCurEntry(struct npllCtx *ctx) {
 		return;
 
 	if (idExists(ctx->entries, ctx->numEntries, ctx->cur->id)) {
-		log_printf("warn: duplicate entry id '%s'; keeping first\r\n", ctx->cur->id);
+		log_printf(LOG_WARNING, "duplicate entry id '%s'; keeping first\r\n", ctx->cur->id);
 		freeNPLLEntry(ctx->cur);
 	}
 	else if (validateNPLLEntry(ctx->cur)) {
@@ -756,7 +756,7 @@ static void handleEntryKey(struct npllCtx *ctx, char *key, char *val) {
 	int r;
 
 	if (!e) {
-		log_printf("warn: indented key '%s' outside an entry; ignoring\r\n", key);
+		log_printf(LOG_WARNING, "indented key '%s' outside an entry; ignoring\r\n", key);
 		return;
 	}
 
@@ -766,12 +766,12 @@ static void handleEntryKey(struct npllCtx *ctx, char *key, char *val) {
 	}
 	if (!strcmp(key, "platforms")) {
 		if (!parsePlatformsValue(e, val))
-			log_printf("warn: entry '%s' has no valid platform tokens\r\n", e->id ? e->id : "?");
+			log_printf(LOG_WARNING, "entry '%s' has no valid platform tokens\r\n", e->id ? e->id : "?");
 		return;
 	}
 	if (!strcmp(key, "titleid")) {
 		if (parseTitleid(e, val) != 0)
-			log_printf("warn: bad titleid '%s'\r\n", val);
+			log_printf(LOG_WARNING, "bad titleid '%s'\r\n", val);
 		return;
 	}
 	if (!strcmp(key, "ios")) {
@@ -820,7 +820,7 @@ static void handleEntryKey(struct npllCtx *ctx, char *key, char *val) {
 	if (r == 1) { assignStr(&e->cmdline, val); return; }
 	if (r == 0) return;
 
-	log_printf("warn: unknown entry key '%s'; ignoring\r\n", key);
+	log_printf(LOG_WARNING, "unknown entry key '%s'; ignoring\r\n", key);
 }
 
 static void handleGlobalKey(struct npllCtx *ctx, char *key, char *val) {
@@ -860,11 +860,11 @@ static void handleGlobalKey(struct npllCtx *ctx, char *key, char *val) {
 				return;
 			}
 		}
-		log_printf("warn: unknown vi_mode '%s'; ignoring\r\n", val);
+		log_printf(LOG_WARNING, "unknown vi_mode '%s'; ignoring\r\n", val);
 		return;
 	}
 
-	log_printf("warn: unknown global key '%s'; ignoring\r\n", key);
+	log_printf(LOG_WARNING, "unknown global key '%s'; ignoring\r\n", key);
 }
 
 /* Forward decl: parseFile may include other files. */
@@ -1023,24 +1023,24 @@ static void doInclude(struct npllCtx *ctx, const char *spec) {
 	struct filesystem *fs, *savedFs = FS_Mounted;
 
 	if (ctx->depth >= NPLL_INCLUDE_MAX_DEPTH) {
-		log_printf("warn: @include depth limit reached at '%s'; skipping\r\n", spec);
+		log_printf(LOG_WARNING, "@include depth limit reached at '%s'; skipping\r\n", spec);
 		return;
 	}
 
 	if (!pathSyntaxOk(spec)) {
-		log_printf("warn: bad @include path '%s'; skipping\r\n", spec);
+		log_printf(LOG_WARNING, "bad @include path '%s'; skipping\r\n", spec);
 		return;
 	}
 
 	if (resolvePath(spec, ctx->srcPart, ctx->srcFs, &part, &fs, &path) != 0) {
-		log_printf("warn: @include '%s' could not be resolved; skipping\r\n", spec);
+		log_printf(LOG_WARNING, "@include '%s' could not be resolved; skipping\r\n", spec);
 		return;
 	}
 
 	for (i = 0; i <= ctx->depth; i++) {
 		if (ctx->includeStack[i].part == part && ctx->includeStack[i].fs == fs &&
 		    !strcmp(ctx->includeStack[i].path, path)) {
-			log_printf("warn: recursive @include of '%s'; skipping\r\n", spec);
+			log_printf(LOG_WARNING, "recursive @include of '%s'; skipping\r\n", spec);
 			return;
 		}
 	}
@@ -1048,20 +1048,20 @@ static void doInclude(struct npllCtx *ctx, const char *spec) {
 	if (FS_MountedPartition != part || FS_Mounted != fs) {
 		ret = FS_Mount(fs, part);
 		if (ret != 0) {
-			log_printf("warn: @include '%s' could not be mounted (%d); skipping\r\n", spec, ret);
+			log_printf(LOG_WARNING, "@include '%s' could not be mounted (%d); skipping\r\n", spec, ret);
 			goto restore;
 		}
 	}
 
 	fd = FS_Open(path);
 	if (fd < 0) {
-		log_printf("warn: @include '%s' could not be opened (%d); skipping\r\n", spec, fd);
+		log_printf(LOG_WARNING, "@include '%s' could not be opened (%d); skipping\r\n", spec, fd);
 		goto restore;
 	}
 
 	size = FS_GetSize(fd);
 	if (size <= 0) {
-		log_printf("warn: @include '%s' has bad size %zd; skipping\r\n", spec, size);
+		log_printf(LOG_WARNING, "@include '%s' has bad size %zd; skipping\r\n", spec, size);
 		FS_Close(fd);
 		goto restore;
 	}
@@ -1071,7 +1071,7 @@ static void doInclude(struct npllCtx *ctx, const char *spec) {
 	FS_Close(fd);
 
 	if (got != size) {
-		log_printf("warn: @include '%s' short read (%d); skipping\r\n", spec, (int)got);
+		log_printf(LOG_WARNING, "@include '%s' short read (%d); skipping\r\n", spec, (int)got);
 		free(buf);
 		goto restore;
 	}
@@ -1088,7 +1088,7 @@ restore:
 		if (savedFs) {
 			ret = FS_Mount(savedFs, savedPart);
 			if (ret != 0) {
-				log_printf("warn: restoring filesystem after @include '%s' failed (%d); aborting\r\n", spec, ret);
+				log_printf(LOG_WARNING, "restoring filesystem after @include '%s' failed (%d); aborting\r\n", spec, ret);
 				ctx->aborted = true;
 			}
 		}
@@ -1141,12 +1141,12 @@ static void parseFile(struct npllCtx *ctx, char *buf, struct partition *part, st
 		if (firstMeaningful) {
 			firstMeaningful = false;
 			if (memcmp(line, "cfg_version=", 12) != 0) {
-				log_printf("%s: missing cfg_version on first line; aborting\r\n", displayPath);
+				log_printf(LOG_ERROR, "%s: missing cfg_version on first line; aborting\r\n", displayPath);
 				ctx->aborted = true;
 				break;
 			}
 			if (strcmp(line + 12, NPLL_CFG_VERSION) != 0) {
-				log_printf("%s: cfg_version '%s' unsupported (want %s); aborting\r\n", displayPath, line + 12, NPLL_CFG_VERSION);
+				log_printf(LOG_ERROR, "%s: cfg_version '%s' unsupported (want %s); aborting\r\n", displayPath, line + 12, NPLL_CFG_VERSION);
 				ctx->aborted = true;
 				break;
 			}
@@ -1164,7 +1164,7 @@ static void parseFile(struct npllCtx *ctx, char *buf, struct partition *part, st
 		if (line[0] == '[') {
 			rb = strchr(line, ']');
 			if (!rb || rb[1] != '\0' || rb == line + 1) {
-				log_printf("%s:%u: malformed entry header '%s'; ignoring\r\n", displayPath, lineNum, line);
+				log_printf(LOG_WARNING, "%s:%u: malformed entry header '%s'; ignoring\r\n", displayPath, lineNum, line);
 				continue;
 			}
 
@@ -1185,7 +1185,7 @@ static void parseFile(struct npllCtx *ctx, char *buf, struct partition *part, st
 
 		eq = strchr(line, '=');
 		if (!eq || eq == line) {
-			log_printf("%s:%u: line has no key=value form; ignoring\r\n", displayPath, lineNum);
+			log_printf(LOG_WARNING, "%s:%u: line has no key=value form; ignoring\r\n", displayPath, lineNum);
 			continue;
 		}
 
@@ -1206,14 +1206,14 @@ static int npllEnsureFS(const struct npllOrigin *origin, char *pathspec, const c
 
 	ret = resolvePath(pathspec, origin->part, origin->fs, &part, &fs, pathOut);
 	if (ret != 0) {
-		log_printf("npllEsnureFS: resolvePath returned %d\r\n", ret);
+		log_printf(LOG_ERROR, "npllEsnureFS: resolvePath returned %d\r\n", ret);
 		return ret;
 	}
 
 	if (FS_MountedPartition != part || FS_Mounted != fs) {
 		ret = FS_Mount(fs, part);
 		if (ret != 0) {
-			log_printf("FS_Mount failed: %d\r\n", ret);
+			log_printf(LOG_ERROR, "FS_Mount failed: %d\r\n", ret);
 			return ret;
 		}
 	}
@@ -1236,7 +1236,7 @@ static void preEntryHook(void) {
 	if (preEntryMINISD) {
 		err = MINI_IPCPost(IPC_MINI_CODE_SDHC_DISCOVER, 0, 0);
 		if (err != MINI_OK)
-			log_printf("MINI SDHC Discover failed: %d\r\n", err); /* can't really recover */
+			log_printf(LOG_ERROR, "MINI SDHC Discover failed: %d\r\n", err); /* can't really recover */
 	}
 	/* Force libogc to reset memory state, IOS doesn't do it for us when not launching a PPC title */
 	if (preEntryLibogcMem) {
@@ -1283,7 +1283,7 @@ static int npllPreloadIOS(const struct npllEntry *ne) {
 
 	ret = H_WiiPreloadIOS(ne->ios);
 	if (ret)
-		log_printf("Failed to preload IOS%u for reload: %d\r\n", ne->ios, ret);
+		log_printf(LOG_ERROR, "Failed to preload IOS%u for reload: %d\r\n", ne->ios, ret);
 	return ret;
 }
 
@@ -1310,25 +1310,25 @@ static void npllBootLinux(struct npllEntry *ne) {
 		dtbExtra = 2048u + (ne->cmdline ? (u32)strlen(ne->cmdline) + 1u : 0u);
 
 		if (fd < 0 || L_LoadAuxFile(fd, POOL_ANY, &temporaryDTB, 0, &files.dtbSize)) {
-			log_printf("npllBootLinux: failed to load device tree: %d\r\n", fd);
+			log_printf(LOG_ERROR, "npllBootLinux: failed to load device tree: %d\r\n", fd);
 			goto fail;
 		}
 
 		ret = L_CollectReserved(temporaryDTB, reserved, 64, &reservedCount);
 		if (ret) {
-			log_printf("npllBootLinux: failed to collect DT reservations: %d\r\n", ret);
+			log_printf(LOG_ERROR, "npllBootLinux: failed to collect DT reservations: %d\r\n", ret);
 			goto fail;
 		}
 
 		ret = L_RelocateNetConfigDat(reserved, reservedCount);
 		if (ret) {
-			log_printf("npllBootLinux: failed to relocate network config: %d\r\n", ret);
+			log_printf(LOG_ERROR, "npllBootLinux: failed to relocate network config: %d\r\n", ret);
 			goto fail;
 		}
 
 		files.dtb = M_PoolAllocAvoid(POOL_MEM1, files.dtbSize + dtbExtra, 64, reserved, reservedCount);
 		if (!files.dtb) {
-			log_puts("npllBootLinux: no non-reserved space available for DTB");
+			log_puts(LOG_ERROR, "npllBootLinux: no non-reserved space available for DTB");
 			goto fail;
 		}
 
@@ -1356,7 +1356,7 @@ static void npllBootLinux(struct npllEntry *ne) {
 
 		fd = FS_Open(path);
 		if (fd < 0 || L_LoadAuxFileAvoid(fd, initrdPool, &files.initrd, 0, &files.initrdSize, reserved, reservedCount)) {
-			log_printf("npllBootLinux: failed to load initrd: %d\r\n", fd);
+			log_printf(LOG_ERROR, "npllBootLinux: failed to load initrd: %d\r\n", fd);
 			goto fail;
 		}
 	}
@@ -1371,7 +1371,7 @@ static void npllBootLinux(struct npllEntry *ne) {
 
 	fd = FS_Open(path);
 	if (fd < 0) {
-		log_printf("npllBootLinux: FS_Open returned %d\r\n", fd);
+		log_printf(LOG_ERROR, "npllBootLinux: FS_Open returned %d\r\n", fd);
 		goto fail;
 	}
 
@@ -1382,7 +1382,7 @@ static void npllBootLinux(struct npllEntry *ne) {
 
 	installPreEntryHook(ne);
 	ret = ELF_LoadLinuxFile(fd, files.dtb, files.initrd, files.initrdSize, ne->cmdline, cmdlineFlags);
-	log_printf("npllBootLinux: ELF_LoadLinuxFile returned %d\r\n", ret);
+	log_printf(LOG_ERROR, "npllBootLinux: ELF_LoadLinuxFile returned %d\r\n", ret);
 
 fail:
 	free(temporaryDTB);
@@ -1401,13 +1401,13 @@ static void npllBootELF(struct npllEntry *ne) {
 
 	fd = FS_Open(path);
 	if (fd < 0) {
-		log_printf("npllBootELF: FS_Open returned %d\r\n", fd);
+		log_printf(LOG_ERROR, "npllBootELF: FS_Open returned %d\r\n", fd);
 		return;
 	}
 
 	installPreEntryHook(ne);
 	ret = ELF_LoadFile(fd);
-	log_printf("npllBootELF: ELF_LoadFile returned %d\r\n", ret);
+	log_printf(LOG_ERROR, "npllBootELF: ELF_LoadFile returned %d\r\n", ret);
 }
 
 static void npllBootDOL(struct npllEntry *ne) {
@@ -1421,13 +1421,13 @@ static void npllBootDOL(struct npllEntry *ne) {
 
 	fd = FS_Open(path);
 	if (fd < 0) {
-		log_printf("npllBootDOL: FS_Open returned %d\r\n", fd);
+		log_printf(LOG_ERROR, "npllBootDOL: FS_Open returned %d\r\n", fd);
 		return;
 	}
 
 	installPreEntryHook(ne);
 	ret = DOL_LoadFile(fd);
-	log_printf("npllBootDOL: DOL_LoadFile returned %d\r\n", ret);
+	log_printf(LOG_ERROR, "npllBootDOL: DOL_LoadFile returned %d\r\n", ret);
 }
 
 static void npllBootChannel(struct npllEntry *ne) {
@@ -1435,16 +1435,16 @@ static void npllBootChannel(struct npllEntry *ne) {
 	int ret;
 
 	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII) {
-		log_puts("npllBootChannel: channel boot is Wii-only");
+		log_puts(LOG_ERROR, "npllBootChannel: channel boot is Wii-only");
 		return;
 	}
 
-	log_printf("Booting channel %08x-%08x\r\n", ne->titleidHi, ne->titleidLo);
+	log_printf(LOG_INFO, "Booting channel %08x-%08x\r\n", ne->titleidHi, ne->titleidLo);
 
 	/* the TMD names the IOS to use, also fails cleanly for titles that aren't installed */
 	ret = H_WiiPreloadChannel(ne->titleidHi, ne->titleidLo, &ios);
 	if (ret) {
-		log_printf("Failed to prepare channel %08x-%08x: %d\r\n", ne->titleidHi, ne->titleidLo, ret);
+		log_printf(LOG_ERROR, "Failed to prepare channel %08x-%08x: %d\r\n", ne->titleidHi, ne->titleidLo, ret);
 		return;
 	}
 
@@ -1501,13 +1501,13 @@ static int npllProbe(struct menuEntry **entriesOut, int *timeoutOut, uint *defau
 		if (fd == -ENOENT)
 			continue;
 		else if (fd < 0) {
-			log_printf("FS_Open on %s failed: %d\r\n", path, fd);
+			log_printf(LOG_ERROR, "FS_Open on %s failed: %d\r\n", path, fd);
 			continue;
 		}
 
 		size = FS_GetSize(fd);
 		if (size <= 0) {
-			log_printf("FS_GetSize on %s failed: %zd\r\n", path, size);
+			log_printf(LOG_ERROR, "FS_GetSize on %s failed: %zd\r\n", path, size);
 			FS_Close(fd);
 			continue;
 		}
@@ -1517,7 +1517,7 @@ static int npllProbe(struct menuEntry **entriesOut, int *timeoutOut, uint *defau
 		FS_Close(fd);
 
 		if (got != size) {
-			log_printf("FS_Read on %s failed: %d\r\n", path, (int)got);
+			log_printf(LOG_ERROR, "FS_Read on %s failed: %d\r\n", path, (int)got);
 			free(buf);
 			continue;
 		}
@@ -1550,7 +1550,7 @@ static int npllProbe(struct menuEntry **entriesOut, int *timeoutOut, uint *defau
 		*globalsOut |= CONFIG_GLOBAL_VI_MODE;
 		ret = H_VISetModeTier(VI_MODE_CHOICE_CONF, ctx.viMode);
 		if (ret)
-			log_printf("Config video mode selection failed: %d\r\n", ret);
+			log_printf(LOG_ERROR, "Config video mode selection failed: %d\r\n", ret);
 	}
 
 	if (!(globalsSet & CONFIG_GLOBAL_TIMEOUT) && ctx.hasTimeout) {

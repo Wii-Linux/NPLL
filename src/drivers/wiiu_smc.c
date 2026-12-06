@@ -60,7 +60,7 @@ static void smcPoll(void) {
 
 	if (ret) {
 		if (!pollErrorLogged) {
-			log_printf("SMC event read failed: %d\r\n", ret);
+			log_printf(LOG_ERROR, "SMC event read failed: %d\r\n", ret);
 			pollErrorLogged = true;
 		}
 		return;
@@ -73,7 +73,7 @@ static void smcPoll(void) {
 	if (pressed & SMC_EVENT_POWER_BUTTON)
 		IN_NewEvent(INPUT_EV_DOWN);
 	if ((events ^ previousEvents) & SMC_EVENT_DISC_INSERT)
-		log_printf("SMC disc %s\r\n",
+		log_printf(LOG_INFO, "SMC disc %s\r\n",
 			events & SMC_EVENT_DISC_INSERT ? "inserted" : "removed");
 
 	previousEvents = events;
@@ -90,30 +90,30 @@ static void smcInit(void) {
 
 	ret = H_WiiUSMCReadRegister(SMC_REG_PROGRAM_REV, &H_ConsoleInfo.wiiu.smcFWRev);
 	if (ret) {
-		log_printf("SMC probe failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "SMC probe failed: %d\r\n", ret);
 		smcDrv.state = DRIVER_STATE_FAULTED;
 		return;
 	}
 	ret = H_WiiUSMCReadRegister(SMC_REG_CHIP_REV, &H_ConsoleInfo.wiiu.smcChipRev);
 	if (ret) {
-		log_printf("SMC chip revision read failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "SMC chip revision read failed: %d\r\n", ret);
 		smcDrv.state = DRIVER_STATE_FAULTED;
 		return;
 	}
 	ret = H_WiiUSMCReadRegister(SMC_REG_ODD_FLAG, &oddFlag);
 	if (ret) {
-		log_printf("SMC optical-drive flag read failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "SMC optical-drive flag read failed: %d\r\n", ret);
 		smcDrv.state = DRIVER_STATE_FAULTED;
 		return;
 	}
 	ret = H_WiiUSMCReadRegister(SMC_REG_SYSTEM_EVENT, &events);
 	if (ret) {
-		log_printf("SMC system-event read failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "SMC system-event read failed: %d\r\n", ret);
 		smcDrv.state = DRIVER_STATE_FAULTED;
 		return;
 	}
 
-	log_printf("SMC detected: program rev=%02x, chip rev=%02x, ODD=%02x, events=%02x\r\n",
+	log_printf(LOG_INFO, "SMC detected: program rev=%02x, chip rev=%02x, ODD=%02x, events=%02x\r\n",
 		H_ConsoleInfo.wiiu.smcFWRev, H_ConsoleInfo.wiiu.smcChipRev, oddFlag, events);
 
 	previousEvents = events;

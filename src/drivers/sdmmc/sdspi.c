@@ -318,15 +318,15 @@ static int sdspiReadRegister(struct sdspiHost *host, u8 cmdIdx, struct mmc_cmd *
 	u8 raw[16];
 
 	if (sdspiCommand(host, cmdIdx, 0, r1, sizeof(r1))) {
-		log_printf("CMD%u register command timed out\r\n", cmdIdx);
+		log_printf(LOG_ERROR, "CMD%u register command timed out\r\n", cmdIdx);
 		return -1;
 	}
 	if (r1[0]) {
-		log_printf("CMD%u register command returned R1=0x%02x\r\n", cmdIdx, r1[0]);
+		log_printf(LOG_ERROR, "CMD%u register command returned R1=0x%02x\r\n", cmdIdx, r1[0]);
 		return -1;
 	}
 	if (sdspi_read_data(host, raw, sizeof(raw))) {
-		log_printf("CMD%u register data token timed out\r\n", cmdIdx);
+		log_printf(LOG_ERROR, "CMD%u register data token timed out\r\n", cmdIdx);
 		return -1;
 	}
 
@@ -430,7 +430,7 @@ static int sdspiReset(sdio_host_dev_t *sdio) {
 			return 0;
 		}
 
-		log_printf("reset: CMD0 returned R1=0x%02x\r\n", r1[0]);
+		log_printf(LOG_ERROR, "reset: CMD0 returned R1=0x%02x\r\n", r1[0]);
 		attempt++;
 		if (backoff_us < SDSPI_RESET_BACKOFF_US)
 			backoff_us *= 2;
@@ -440,7 +440,7 @@ static int sdspiReset(sdio_host_dev_t *sdio) {
 
 	host->invert_tx = false;
 	IRQ_Restore(irqs);
-	log_printf("reset: CMD0 timed out after %u attempt(s)\r\n", attempt);
+	log_printf(LOG_ERROR, "reset: CMD0 timed out after %u attempt(s)\r\n", attempt);
 	return -1;
 }
 
@@ -536,7 +536,7 @@ static int sdspiSendCommand(sdio_host_dev_t *sdio, struct mmc_cmd *cmd, sdio_cb 
 		else if (!ret && resp[0] == 1)
 			cmd->response[0] = 0;
 		else if (!ret) {
-			log_printf("ACMD41 returned R1=0x%02x\r\n", resp[0]);
+			log_printf(LOG_ERROR, "ACMD41 returned R1=0x%02x\r\n", resp[0]);
 			ret = -1;
 		}
 		break;

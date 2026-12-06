@@ -163,7 +163,7 @@ static inline bool addrIsValidPhys(void *_addr) {
 
 #ifdef DO_TRACE
 /* to avoid the lack of MODULE */
-#define TRACE() _log_printf("TRACE: %s entered\r\n", __func__)
+#define TRACE() _log_printf(LOG_VERBOSE, "TRACE", "%s entered\r\n", __func__)
 #else
 #define TRACE() (void)0
 #endif

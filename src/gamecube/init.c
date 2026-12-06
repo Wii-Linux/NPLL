@@ -75,7 +75,7 @@ void __attribute__((noreturn)) H_InitGameCube(void) {
 	sig = (u32 *)(MEM1_CACHED_BASE + 0x1804);
 	/* ASCII 'STUBHAXX' */
 	if ((*sig++ == 0x53545542 || *sig++ == 0x53545542) && *sig == 0x48415858) {
-		log_puts("Detected Swiss-compatible reload stub");
+		log_puts(LOG_INFO, "Detected Swiss-compatible reload stub");
 		H_PlatOps->exit = gamecubeExit;
 	}
 

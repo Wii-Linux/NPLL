@@ -43,9 +43,9 @@ static void gpioIRQHandler(enum irqDev dev) {
 		if (set & GPIO_POWER)
 			ev |= INPUT_EV_DOWN;
 		if (set & GPIO_SLOT_IN)
-			log_puts("Disc inserted");
+			log_puts(LOG_INFO, "Disc inserted");
 		else if (cleared & GPIO_SLOT_IN)
-			log_puts("Disc removed");
+			log_puts(LOG_INFO, "Disc removed");
 	}
 	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII) {
 		if (set & GPIO_EJECT_BTN)
@@ -64,16 +64,16 @@ static void gpioIRQHandler(enum irqDev dev) {
 		/* ensure that this looks right */
 		irqs = IRQ_DisableSave();
 		if (numSet) {
-			log_printf("Now high:");
+			log_printf(LOG_VERBOSE, "Now high:");
 			for (i = 0; i < numSet; i++)
-				_log_printf(" %d", setIdx[i]);
-			_log_puts("");
+				_log_cont_printf(LOG_VERBOSE, " %d", setIdx[i]);
+			_log_cont_puts(LOG_VERBOSE, "");
 		}
 		if (numCleared) {
-			log_printf("Now low:");
+			log_printf(LOG_VERBOSE, "Now low:");
 			for (i = 0; i < numCleared; i++)
-				_log_printf(" %d", clearedIdx[i]);
-			_log_puts("");
+				_log_cont_printf(LOG_VERBOSE, " %d", clearedIdx[i]);
+			_log_cont_puts(LOG_VERBOSE, "");
 		}
 		IRQ_Restore(irqs);
 	}
@@ -101,7 +101,7 @@ static void gpioInit(void) {
 	u32 dir, out;
 	bool irqs, vWii;
 #if 0
-	log_printf(
+	log_printf(LOG_VERBOSE,
 "=== GPIO REGISTER DUMP ===\r\n\
 HW_GPIO_OWNER:  0x%08x\r\n\
 HW_GPIO_ENABLE: 0x%08x\r\n\

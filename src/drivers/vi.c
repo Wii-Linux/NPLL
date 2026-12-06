@@ -864,7 +864,7 @@ static int viAVEOuts(u8 reg, void *data, size_t len) {
 
 err_out:
 	if (error)
-		log_printf("AVE-RVL: error (%d) writing to register %02Xh\r\n", error, reg);
+		log_printf(LOG_ERROR, "AVE-RVL: error (%d) writing to register %02Xh\r\n", error, reg);
 	return error;
 }
 
@@ -891,7 +891,7 @@ static int viAVEIns(u8 reg, void *data, size_t len) {
 
 err:
 	if (error)
-		log_printf("AVE-RVL: error (%d) reading from register %02Xh\r\n", error, reg);
+		log_printf(LOG_ERROR, "AVE-RVL: error (%d) reading from register %02Xh\r\n", error, reg);
 
 	return error;
 }
@@ -1108,7 +1108,7 @@ static enum viMode viGuessEarlyMode(void) {
 		if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII) {
 			error = viAVEGetVideoFormat(&aveFmt);
 			if (error) {
-				log_printf("Can't get format from AVE for initial guess (%d)\r\n", error);
+				log_printf(LOG_ERROR, "Can't get format from AVE for initial guess (%d)\r\n", error);
 				goto fallback;
 			}
 
@@ -1152,8 +1152,8 @@ static enum viMode viGuessEarlyMode(void) {
 
 fallback:
 	/* We can't guess a valid mode, return fallback */
-	log_puts("Can't derive valid early mode from current state!");
-	log_puts("Assuming NTSC 480i is fine for now.");
+	log_puts(LOG_WARNING, "Can't derive valid early mode from current state!");
+	log_puts(LOG_WARNING, "Assuming NTSC 480i is fine for now.");
 	return VI_MODE_640X480_NTSC_INT;
 }
 
@@ -1192,7 +1192,7 @@ static int viApplyMode(enum viMode desired) {
 	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII && (didReset || !viAVEMatches(component))) {
 		error = viAVESetup(component);
 		if (error)
-			log_printf("AVE-RVL setup failed: %d\r\n", error);
+			log_printf(LOG_ERROR, "AVE-RVL setup failed: %d\r\n", error);
 	}
 
 	xfb = newXFB;
@@ -1261,7 +1261,7 @@ int H_VISetModeTier(enum viModeChoiceIdx tier, enum viMode mode) {
 	if (ret)
 		failedModes[best->mode] = true;
 
-	log_printf("Chose video mode for tier %d: %s (requested %s)\r\n", tier, H_VIMode, viModeToStr(mode));
+	log_printf(LOG_INFO, "Chose video mode for tier %d: %s (requested %s)\r\n", tier, H_VIMode, viModeToStr(mode));
 	V_UnlockFB();
 	return ret;
 }
@@ -1286,7 +1286,7 @@ static void viDrvInit(void) {
 	viInitialized = true;
 	viWasUp = true;
 	V_Register(&viVidInfo);
-	log_printf("Chose video mode: %s (requested %s)\r\n", H_VIMode, viModeToStr(desired));
+	log_printf(LOG_INFO, "Chose video mode: %s (requested %s)\r\n", H_VIMode, viModeToStr(desired));
 	viDrv.state = DRIVER_STATE_READY;
 }
 
@@ -1301,9 +1301,9 @@ void H_VIAnalogKill(void) {
 		return;
 
 	if (viAVEOut8(AVE_AV_OUT_CTRL, 0))
-		log_puts("AVE-RVL: failed to disable analog output");
+		log_puts(LOG_ERROR, "AVE-RVL: failed to disable analog output");
 	if (viAVEOut8(AVE_VID_OUT_CFG, 0))
-		log_puts("AVE-RVL: failed to disable analog output");
+		log_puts(LOG_ERROR, "AVE-RVL: failed to disable analog output");
 }
 
 void H_VIBlack(void) {

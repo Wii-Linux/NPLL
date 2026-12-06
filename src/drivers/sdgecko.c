@@ -125,7 +125,7 @@ static int sdgeckoRegisterBlock(uint i) {
 
 	capacity = mmc_card_capacity(sdgeckoMMC[i]);
 	if (capacity <= 0) {
-		log_printf("failed to get capacity for %s\r\n", sdgeckoSlots[i].name);
+		log_printf(LOG_ERROR, "failed to get capacity for %s\r\n", sdgeckoSlots[i].name);
 		return -1;
 	}
 
@@ -144,7 +144,7 @@ static int sdgeckoRegisterBlock(uint i) {
 	bdev->flags = BLOCK_FLAG_STANDARD;
 	if (mmc_card_read_only(sdgeckoMMC[i])) {
 		bdev->flags |= BLOCK_FLAG_READ_ONLY;
-		log_printf("WARNING: %s is read-only\r\n", bdev->name);
+		log_printf(LOG_WARNING, "%s is read-only\r\n", bdev->name);
 	}
 
 	B_RegisterAsync(bdev);
@@ -197,7 +197,7 @@ static int sdgeckoProbeDevice(struct exi_device *dev) {
 		return -1;
 
 	if (sdspiInit(dev->channel, dev->cs, dev->hotplug, &sdgeckoSDIO[i])) {
-		log_printf("failed to init SPI host for %s\r\n", sdgeckoSlots[i].name);
+		log_printf(LOG_ERROR, "failed to init SPI host for %s\r\n", sdgeckoSlots[i].name);
 		sdgeckoProbeFailed[i] = true;
 		return -1;
 	}
@@ -206,13 +206,13 @@ static int sdgeckoProbeDevice(struct exi_device *dev) {
 
 	ret = mmc_init(&sdgeckoSDIO[i], &sdgeckoMMC[i]);
 	if (ret) {
-		log_printf("mmc_init failed for %s with %d\r\n",
+		log_printf(LOG_ERROR, "mmc_init failed for %s with %d\r\n",
 			   sdgeckoSlots[i].name, ret);
 		sdgeckoProbeFailed[i] = true;
 		return -1;
 	}
 
-	log_printf("initialized %s\r\n", sdgeckoSlots[i].name);
+	log_printf(LOG_INFO, "initialized %s\r\n", sdgeckoSlots[i].name);
 	if (sdgeckoRegisterBlock(i)) {
 		free(sdgeckoMMC[i]);
 		sdgeckoMMC[i] = NULL;

@@ -233,7 +233,7 @@ static int iso9660LookupAt(const char *name, struct iso9660DirRecordHdr *from, s
 	struct iso9660DirRecordHdr *rec;
 
 	if (dirLen > 512 * 1024) {
-		log_printf("iso9660LookupAt: insane from->dataLen (%u), aborting\r\n", dirLen);
+		log_printf(LOG_ERROR, "iso9660LookupAt: insane from->dataLen (%u), aborting\r\n", dirLen);
 		return -ERANGE;
 	}
 
@@ -246,7 +246,7 @@ static int iso9660LookupAt(const char *name, struct iso9660DirRecordHdr *from, s
 
 		ret = B_Read(mountedPart, buf, dirLen, from->locationOfExtent.be * SECTOR_SIZE);
 		if (ret != (int)dirLen) {
-			log_printf("iso9660LookupAt: B_Read failed: %d\r\n", ret);
+			log_printf(LOG_ERROR, "iso9660LookupAt: B_Read failed: %d\r\n", ret);
 			free(buf);
 			return ret;
 		}
@@ -261,20 +261,20 @@ static int iso9660LookupAt(const char *name, struct iso9660DirRecordHdr *from, s
 		}
 
 		if (off + sizeof(*rec) > dirLen || off + rec->length > dirLen) {
-			log_printf("iso9660LookupAt: bogus record at off %u, len %u\r\n", off, rec->length);
+			log_printf(LOG_ERROR, "iso9660LookupAt: bogus record at off %u, len %u\r\n", off, rec->length);
 			break;
 		}
 
 		/* Make sure the base ISO identifier is contained in the record. */
 		if (sizeof(*rec) + rec->fileNameLen > rec->length) {
-			log_printf("invalid file name length (%u), skipping\r\n", rec->fileNameLen);
+			log_printf(LOG_WARNING, "invalid file name length (%u), skipping\r\n", rec->fileNameLen);
 			goto cont;
 		}
 
 		/* Prefer the Rock Ridge alternate name, if this record has one. */
 		rrName = iso9660RockRidgeName(rec, fileName, sizeof(fileName));
 		if (rrName < 0) {
-			log_puts("Rock Ridge file name too big, skipping");
+			log_puts(LOG_WARNING, "Rock Ridge file name too big, skipping");
 			goto cont;
 		}
 		if (rrName > 0)
@@ -282,7 +282,7 @@ static int iso9660LookupAt(const char *name, struct iso9660DirRecordHdr *from, s
 
 		/* Otherwise use the base ISO 9660 identifier. */
 		if (rec->fileNameLen >= FILENAME_MAX) {
-			log_printf("file name too big (%u), skipping\r\n", rec->fileNameLen);
+			log_printf(LOG_WARNING, "file name too big (%u), skipping\r\n", rec->fileNameLen);
 			goto cont;
 		}
 		if (rec->fileNameLen == 1 && *(u8 *)((uintptr_t)rec + sizeof(*rec)) == 0)
@@ -376,16 +376,16 @@ static bool iso9660Probe(struct filesystem *fs, struct partition *part) {
 	/* that's where the PVD lives */
 	ret = readSects(part, &pvd, 1, 16);
 	if (ret != SECTOR_SIZE) {
-		log_printf("iso9660Probe: readSects failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "iso9660Probe: readSects failed: %d\r\n", ret);
 		return false;
 	}
 
 	if (memcmp(pvd.ident, ISO9660_PVD_IDENT, sizeof(pvd.ident))) {
-		log_puts("iso9660Probe: bad PVD ident");
+		log_puts(LOG_VERBOSE, "iso9660Probe: bad PVD ident");
 		return false;
 	}
 
-	log_puts("iso9660Probe: Found valid PVD ident");
+	log_puts(LOG_VERBOSE, "iso9660Probe: Found valid PVD ident");
 
 	return true;
 }
@@ -396,7 +396,7 @@ static int iso9660Mount(struct filesystem *fs, struct partition *part) {
 
 	rootSz = pvd.data.pvd.rootDirHdr.dataLen.be;
 	if (rootSz > 512 * 1024) {
-		log_printf("iso9660Mount: Bogus root dir size: %u\r\n", rootSz);
+		log_printf(LOG_ERROR, "iso9660Mount: Bogus root dir size: %u\r\n", rootSz);
 		return -ERANGE;
 	}
 
@@ -405,7 +405,7 @@ static int iso9660Mount(struct filesystem *fs, struct partition *part) {
 	ret = B_Read(part, root, rootSz, pvd.data.pvd.rootDirHdr.locationOfExtent.be * SECTOR_SIZE);
 	if (ret != (int)rootSz) {
 		free(root);
-		log_printf("iso9660Mount: B_Read failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "iso9660Mount: B_Read failed: %d\r\n", ret);
 		return ret;
 	}
 

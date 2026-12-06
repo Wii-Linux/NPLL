@@ -233,7 +233,7 @@ static void scanDevice(struct blockDevice *bdev) {
 	if (bdev->probePartitions)
 		P_ProbePartitions(bdev);
 
-	log_printf("registered %s (%llu bytes, %d partition(s))\r\n",
+	log_printf(LOG_INFO, "registered %s (%llu bytes, %d partition(s))\r\n",
 		   bdev->name, bdev->size, bdev->numPartitions);
 
 	/* now probe all of its partitions for filesystems */
@@ -249,7 +249,7 @@ static void scanDevice(struct blockDevice *bdev) {
 
 		ret = FS_Mount(fs, bdev->partitions[i]);
 		if (ret)
-			log_printf("FS_Mount failed on %s part %d: %d\r\n", bdev->name, i, ret);
+			log_printf(LOG_ERROR, "FS_Mount failed on %s part %d: %d\r\n", bdev->name, i, ret);
 		else
 			UI_AddPart(bdev->partitions[i]);
 		FS_Unlock();
@@ -357,7 +357,7 @@ void B_Unregister(const struct blockDevice *bdev) {
 	IRQ_Restore(irqs);
 	FS_Unlock();
 
-	log_printf("unregistered %s\r\n", bdev->name);
+	log_printf(LOG_INFO, "unregistered %s\r\n", bdev->name);
 }
 
 ssize_t B_Read(struct partition *part, void *dest, size_t len, u64 off) {

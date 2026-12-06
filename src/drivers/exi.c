@@ -38,7 +38,7 @@
  *        - goto step 1
  */
 #if 0
-#define dbg(...) log_printf(__VA_ARGS__)
+#define dbg(...) log_printf(LOG_VERBOSE, __VA_ARGS__)
 #else
 #define dbg(...) (void)0
 #endif
@@ -250,7 +250,7 @@ int H_EXIXferImm(uint channel, uint len, uint mode, const void *in, void *out) {
 	if (len > 4 ||
 	    !len    ||
 	    channel > 2) {
-		log_printf("H_EXIXferImm with invalid params: chan=%d, len=%d, mode=%d\r\n", channel, len, mode);
+		log_printf(LOG_ERROR, "H_EXIXferImm with invalid params: chan=%d, len=%d, mode=%d\r\n", channel, len, mode);
 		return -1;
 	}
 
@@ -272,7 +272,7 @@ int H_EXIXferImm(uint channel, uint len, uint mode, const void *in, void *out) {
 	 * we've done something very wrong
 	 */
 	if (cr & EXI_CR_TSTART) {
-		log_puts("H_EXIXferImm while transfer in progress?!");
+		log_puts(LOG_ERROR, "H_EXIXferImm while transfer in progress?!");
 		while (regs->channels[channel].cr & EXI_CR_TSTART);
 	}
 
@@ -388,7 +388,7 @@ int H_EXIXferDMA(uint channel, void *dmaAddr, size_t len, uint mode) {
 	tb = mftb();
 	while (regs->channels[channel].cr & EXI_CR_TSTART) {
 		if (T_HasElapsed(tb, 1000 * 1000)) {
-			log_printf("Channel %d DMA transfer timed out\r\n", channel);
+			log_printf(LOG_ERROR, "Channel %d DMA transfer timed out\r\n", channel);
 			ret = -ETIMEDOUT;
 			break;
 		}
@@ -524,7 +524,7 @@ static int exiBind(struct exi_device *dev) {
 
 	drv = dev->driver;
 	if (!drv || !exiDriverRegistered(drv)) {
-		log_printf("[%u:%u] no EXI child driver for %s yet\r\n",
+		log_printf(LOG_WARNING, "[%u:%u] no EXI child driver for %s yet\r\n",
 			   dev->channel, dev->cs, dev->name);
 		return 0;
 	}
@@ -533,7 +533,7 @@ static int exiBind(struct exi_device *dev) {
 
 	ret = drv->probe(dev);
 	if (ret) {
-		log_printf("[%u:%u] EXI child %s probe failed: %d\r\n",
+		log_printf(LOG_ERROR, "[%u:%u] EXI child %s probe failed: %d\r\n",
 			   dev->channel, dev->cs, drv->name, ret);
 		dev->driver = NULL;
 		return ret;
@@ -608,9 +608,9 @@ static int exiProbe(uint channel, uint cs) {
 		name = ent->name;
 		driver = ent->driver;
 		speedMhz = ent->speed_mhz;
-		log_printf("[%u:%u] EXI ID 0x%08x: %s\r\n", channel, cs, id, name);
+		log_printf(LOG_INFO, "[%u:%u] EXI ID 0x%08x: %s\r\n", channel, cs, id, name);
 	} else {
-		log_printf("[%u:%u] bogus EXI ID 0x%08x, probing no-ID devices\r\n", channel, cs, id);
+		log_printf(LOG_INFO, "[%u:%u] bogus EXI ID 0x%08x, probing no-ID devices\r\n", channel, cs, id);
 	}
 
 	if (channel == 0 && cs == 1) {
@@ -620,13 +620,13 @@ static int exiProbe(uint channel, uint cs) {
 	}
 
 	if (!driver && !exiProbeNoID(channel, cs, &driver, &name, &speedMhz)) {
-		log_printf("[%u:%u] no supported EXI device detected\r\n", channel, cs);
+		log_printf(LOG_VERBOSE, "[%u:%u] no supported EXI device detected\r\n", channel, cs);
 		exiProbeFailed[channel][cs] = true;
 		return 0;
 	}
 
 	if (!driver) {
-		log_printf("[%u:%u] no NPLL driver exists for %s\r\n", channel, cs, name);
+		log_printf(LOG_WARNING, "[%u:%u] no NPLL driver exists for %s\r\n", channel, cs, name);
 		exiProbeFailed[channel][cs] = true;
 		return 0;
 	}
@@ -640,7 +640,7 @@ static int exiProbe(uint channel, uint cs) {
 	dev->hotplug = exiHotplugSlot(channel, cs);
 	dev->driver = driver;
 
-	log_printf("[%u:%u] new EXI device: %s on %s\r\n",
+	log_printf(LOG_INFO, "[%u:%u] new EXI device: %s on %s\r\n",
 		   channel, cs, name, exiSlotName(channel, cs));
 	return exiBind(dev);
 }
@@ -653,7 +653,7 @@ static void exiRescanSlot(uint channel, uint cs) {
 		H_EXIClearExt(channel);
 		exiProbeFailed[channel][cs] = false;
 		if (exiDevices[channel][cs].driver) {
-			log_printf("[%u:%u] removed EXI device\r\n", channel, cs);
+			log_printf(LOG_INFO, "[%u:%u] removed EXI device\r\n", channel, cs);
 			exiRemove(channel, cs);
 		}
 		return;

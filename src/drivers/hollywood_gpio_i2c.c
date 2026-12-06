@@ -165,7 +165,7 @@ static void gpioI2CInit(void) {
 	/* Address-only write, require an AVE ACK without changing its registers */
 	ret = gpioI2CTransfer(&gpioI2CController, &probe, 1);
 	if (ret != 1) {
-		log_printf("AVE probe failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "AVE probe failed: %d\r\n", ret);
 		gpioI2CDrv.state = DRIVER_STATE_FAULTED;
 		return;
 	}

@@ -32,7 +32,7 @@ void O_AddDevice(const struct outputDevice *dev) {
 	if (dev->driver && dev->driver->name)
 		driver = (char *)dev->driver->name;
 
-	log_printf("Adding new device (cur=%d total=%d): %s [driver: %s]\r\n", O_NumDevices, deviceNum, name, driver);
+	log_printf(LOG_INFO, "Adding new device (cur=%d total=%d): %s [driver: %s]\r\n", O_NumDevices, deviceNum, name, driver);
 
 	irqs = IRQ_DisableSave();
 	O_Devices[O_NumDevices++] = dev;
@@ -43,7 +43,7 @@ void O_AddDevice(const struct outputDevice *dev) {
 		deviceNum++;
 	else if (deviceNum == 1) { /* added real device */
 		deviceNum++;
-		log_puts("Cleaning out debug devices");
+		log_puts(LOG_VERBOSE, "Cleaning out debug devices");
 		O_DebugCleanup();
 	}
 }

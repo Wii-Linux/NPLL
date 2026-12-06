@@ -241,8 +241,8 @@ static int nandSendCommand(u32 command, u32 addrMask, u32 flags, u32 len) {
 	bool enabled;
 
 	if (regs->ctrl & NAND_CTRL_EXEC) {
-		log_puts("command in progress while attempting to send command");
-		log_printf("NAND_CTRL=0x%08x\r\n", regs->ctrl);
+		log_puts(LOG_ERROR, "command in progress while attempting to send command");
+		log_printf(LOG_ERROR, "NAND_CTRL=0x%08x\r\n", regs->ctrl);
 		return -EIO;
 	}
 
@@ -276,7 +276,7 @@ static int nandWait(void) {
 		ctrl = nandCompleted ? nandCompletionStatus : regs->ctrl;
 
 		if (ctrl & NAND_CTRL_ERROR) {
-			log_printf("NAND error, ctrl=0x%08x\r\n", ctrl);
+			log_printf(LOG_ERROR, "NAND error, ctrl=0x%08x\r\n", ctrl);
 			IRQ_Restore(enabled);
 			return -EIO;
 		}
@@ -286,7 +286,7 @@ static int nandWait(void) {
 		}
 
 		if (T_HasElapsed(tb, 500 * 1000)) {
-			log_printf("NAND timeout, ctrl=0x%08x\r\n", ctrl);
+			log_printf(LOG_ERROR, "NAND timeout, ctrl=0x%08x\r\n", ctrl);
 			IRQ_Restore(enabled);
 			return -EIO;
 		}
@@ -408,7 +408,7 @@ static void nandInit(void) {
 
 	IRQ_RegisterHandler(IRQDEV_NAND, nandIRQ);
 	IRQ_Unmask(IRQDEV_NAND);
-	log_printf("NAND_CONFIG=%08x\r\n", regs->config);
+	log_printf(LOG_VERBOSE, "NAND_CONFIG=%08x\r\n", regs->config);
 
 	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		if (nandResetWiiU())
@@ -423,7 +423,7 @@ static void nandInit(void) {
 		 */
 		ret = S_SCFMLoadFile("scfm.img");
 		if (ret)
-			log_printf("SCFM load failed (%d); MLC view will be stale\r\n", ret);
+			log_printf(LOG_ERROR, "SCFM load failed (%d); MLC view will be stale\r\n", ret);
 
 		B_Register(&wiiuSLCCmptBdev);
 	}

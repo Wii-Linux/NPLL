@@ -115,11 +115,11 @@ static bool testMEM2(void) {
 	 */
 	if ((high_orig == low_orig && high_after == low_after) || high_after != 0xdeadbeef || low_orig != low_after) {
 		#if 0
-		_log_puts("unsuccessful???");
-		log_printf("low orig: 0x%08x\r\n", low_orig);
-		log_printf("high orig: 0x%08x\r\n", high_orig);
-		log_printf("low after: 0x%08x\r\n", low_after);
-		log_printf("high after: 0x%08x\r\n", high_after);
+		_log_puts(LOG_FATAL, "unsuccessful???");
+		log_printf(LOG_FATAL, "low orig: 0x%08x\r\n", low_orig);
+		log_printf(LOG_FATAL, "high orig: 0x%08x\r\n", high_orig);
+		log_printf(LOG_FATAL, "low after: 0x%08x\r\n", low_after);
+		log_printf(LOG_FATAL, "high after: 0x%08x\r\n", high_after);
 		panic("Could not unlock MEM2");
 		#endif
 
@@ -161,22 +161,22 @@ static void armbootnow(void) {
 	titleID = TITLE_ID_IOS | (u8)iosVer;
 
 	H_ConsoleInfo.wii.bootIOS = iosVer;
-	log_printf("IOS (%d) detected, trying to load MINI\r\n", iosVer);
+	log_printf(LOG_INFO, "IOS (%d) detected, trying to load MINI\r\n", iosVer);
 	if (iosVer <= 0) {
-		log_printf("IOS version in lowmem is bogus, guessing that IOS%d should exist\r\n", IOS_VALID_GUESS);
+		log_printf(LOG_WARNING, "IOS version in lowmem is bogus, guessing that IOS%d should exist\r\n", IOS_VALID_GUESS);
 		iosVer = IOS_VALID_GUESS;
 	}
 
 	srnprot = HW_SRNPROT;
-	log_printf("HW_SRNPROT: 0x%08x", srnprot);
+	log_printf(LOG_VERBOSE, "HW_SRNPROT: 0x%08x", srnprot);
 
 	if (!(srnprot & SRNPROT_AHPEN)) {
-		_log_puts("; no PPC SRAM access, enabling it");
+		_log_cont_puts(LOG_VERBOSE, "; no PPC SRAM access, enabling it");
 		srnprot |= SRNPROT_AHPEN;
 		HW_SRNPROT = srnprot;
 	}
 	else
-		_log_puts("");
+		_log_cont_puts(LOG_VERBOSE, "");
 
 	sram = (vu32 *)(HOLLYWOOD_SRAM_BASE + 0x10000);
 	armbuf = (vu32 *)(MEM2_CACHED_BASE + 0x01000000);
@@ -190,7 +190,7 @@ static void armbootnow(void) {
 	for (i = 0; i < 0x1000; i++) {
 		if (sram[i] == 0xE1A0F000u) {
 			trampoline_addr = 0xFFFF0000u + (uint)(i * 4);
-			log_printf("found LaunchIOS trampoline at %08x\n", trampoline_addr);
+			log_printf(LOG_VERBOSE, "found LaunchIOS trampoline at %08x\n", trampoline_addr);
 			break;
 		}
 	}
@@ -206,7 +206,7 @@ static void armbootnow(void) {
 			if (sram[i] == trampoline_addr) {
 				trampoline_pointer = 0xFFFF0000u + (uint)(i * 4);
 				trampoline_off = i;
-				log_printf("found LaunchIOS trampoline pointer at 0x%08x/0x%08x\r\n", trampoline_pointer, (u32)(uintptr_t)&sram[i]);
+				log_printf(LOG_VERBOSE, "found LaunchIOS trampoline pointer at 0x%08x/0x%08x\r\n", trampoline_pointer, (u32)(uintptr_t)&sram[i]);
 				break;
 			}
 		}
@@ -217,7 +217,7 @@ static void armbootnow(void) {
 
 	/* write the pointer to our code there instead */
 	sram[trampoline_off] = (u32)((uintptr_t)virtToPhys(armbuf) + armbuf[0]);
-	log_printf("set trampoline ptr to %08x\r\n", sram[trampoline_off]);
+	log_printf(LOG_VERBOSE, "set trampoline ptr to %08x\r\n", sram[trampoline_off]);
 
 	/* tell MINI not to reset us pretty please */
 	MINI_BOOT_MAGIC_PTR = MINI_NO_RESET_MAGIC;
@@ -227,7 +227,7 @@ static void armbootnow(void) {
 	MINI_READY_PTR = 0;
 
 	/* ES stuff so we can reload */
-	log_puts("Reloading...");
+	log_puts(LOG_INFO, "Reloading...");
 	while (retries) {
 		retries--;
 		mdelay(20);
@@ -242,7 +242,7 @@ static void armbootnow(void) {
 				continue;
 			}
 		}
-		log_printf("Number of tikviews for IOS%d: %d\r\n", iosVer, num_tikviews);
+		log_printf(LOG_VERBOSE, "Number of tikviews for IOS%d: %d\r\n", iosVer, num_tikviews);
 
 		if (ES_GetTikViews(titleID, tikviews, num_tikviews)) {
 			if (!retries)
@@ -253,7 +253,7 @@ static void armbootnow(void) {
 				continue;
 			}
 		}
-		log_puts("Got tikviews, launching...");
+		log_puts(LOG_INFO, "Got tikviews, launching...");
 
 		/* actually kick off the reload */
 		if (ES_LaunchTitle(titleID, &tikviews[0]) != -1) {
@@ -269,7 +269,7 @@ static void armbootnow(void) {
 	}
 
 
-	log_puts("IOS should now be replaced with MINI");
+	log_puts(LOG_INFO, "IOS should now be replaced with MINI");
 }
 
 static __attribute__((noreturn)) void wiiShutdown(void) {
@@ -387,14 +387,14 @@ static ssize_t readWholeFile(const char *path, size_t maxSize, void **out, const
 	snprintf(iosPreloadPath, sizeof(iosPreloadPath), "%s", path);
 	fd = FS_Open(path);
 	if (fd < 0) {
-		log_printf("IOS: failed to open %s: %d\r\n", path, fd);
+		log_printf(LOG_ERROR, "IOS: failed to open %s: %d\r\n", path, fd);
 		return fd;
 	}
 
 	PRELOAD_STAGE("size");
 	size = FS_GetSize(fd);
 	if (size <= 0 || (size_t)size > maxSize) {
-		log_printf("IOS: %s has unreasonable size %d\r\n", path, (int)size);
+		log_printf(LOG_ERROR, "IOS: %s has unreasonable size %d\r\n", path, (int)size);
 		FS_Close(fd);
 		return size < 0 ? (int)size : -EINVAL;
 	}
@@ -410,7 +410,7 @@ static ssize_t readWholeFile(const char *path, size_t maxSize, void **out, const
 	got = FS_Read(fd, buf, (size_t)size);
 	FS_Close(fd);
 	if (got != size) {
-		log_printf("IOS: short read of %s: %d/%d\r\n", path, (int)got, (int)size);
+		log_printf(LOG_ERROR, "IOS: short read of %s: %d/%d\r\n", path, (int)got, (int)size);
 		free(buf);
 		return got < 0 ? got : -EIO;
 	}
@@ -427,7 +427,7 @@ static int mountSFFS(void) {
 	PRELOAD_STAGE("find SFFS partition");
 	sffs = findSFFSPartition();
 	if (!sffs) {
-		log_puts("IOS: no SFFS partition found");
+		log_puts(LOG_ERROR, "IOS: no SFFS partition found");
 		return -ENODEV;
 	}
 
@@ -435,7 +435,7 @@ static int mountSFFS(void) {
 		PRELOAD_STAGE("mount SFFS");
 		ret = FS_Mount(&FS_SFFS, sffs);
 		if (ret) {
-			log_printf("IOS: FS_Mount(SFFS) failed: %d\r\n", ret);
+			log_printf(LOG_ERROR, "IOS: FS_Mount(SFFS) failed: %d\r\n", ret);
 			return ret;
 		}
 	}
@@ -495,7 +495,7 @@ int H_WiiPreloadIOS(u32 iosVer) {
 	tid = tmd->titleID;
 	if (tmd->sigType != TMD_SIGTYPE_RSA2048 || tid != expectTid || bootIdx >= numContents ||
 	    (size_t)tmdSize < sizeof(struct tmd) + (size_t)numContents * sizeof(struct tmdContentRecord)) {
-		log_printf("IOS: unexpected TMD layout (sig %08x tid %08x%08x contents %u boot %u)\r\n",
+		log_printf(LOG_ERROR, "IOS: unexpected TMD layout (sig %08x tid %08x%08x contents %u boot %u)\r\n",
 		           tmd->sigType, (u32)(tid >> 32), (u32)tid, numContents, bootIdx);
 		goto out;
 	}
@@ -514,7 +514,7 @@ int H_WiiPreloadIOS(u32 iosVer) {
 		break;
 	}
 	if (i == numContents) {
-		log_puts("IOS: boot content not found in TMD");
+		log_puts(LOG_ERROR, "IOS: boot content not found in TMD");
 		goto out;
 	}
 
@@ -542,7 +542,7 @@ int H_WiiPreloadIOS(u32 iosVer) {
 		}
 		free(mapBuf);
 		if (!found) {
-			log_puts("IOS: shared boot content not in content.map");
+			log_puts(LOG_ERROR, "IOS: shared boot content not in content.map");
 			PRELOAD_STAGE("shared content not in content.map");
 			ret = -ENOENT;
 			goto out;
@@ -563,7 +563,7 @@ int H_WiiPreloadIOS(u32 iosVer) {
 	elfOff = hdr->hdrSize + hdr->loaderSize;
 	if ((u32)imgSize != expectSize || (size_t)imgSize < sizeof(*hdr) || hdr->hdrSize < sizeof(*hdr) ||
 	    elfOff + hdr->elfSize != (u32)imgSize || *(u32 *)((const u8 *)img + elfOff) != 0x7f454c46) {
-		log_printf("IOS: boot content failed validation (size %u/%u hdr %x loader %x elf %x)\r\n",
+		log_printf(LOG_ERROR, "IOS: boot content failed validation (size %u/%u hdr %x loader %x elf %x)\r\n",
 		           (u32)imgSize, expectSize, hdr->hdrSize, hdr->loaderSize, hdr->elfSize);
 		goto out;
 	}
@@ -574,7 +574,7 @@ int H_WiiPreloadIOS(u32 iosVer) {
 	iosImageTitleVer = tmd->titleVersion;
 	img = NULL;
 	ret = 0;
-	log_printf("IOS: preloaded IOS%u boot content (%u bytes)\r\n", iosVer, iosImageSize);
+	log_printf(LOG_INFO, "IOS: preloaded IOS%u boot content (%u bytes)\r\n", iosVer, iosImageSize);
 
 out:
 	free(img);
@@ -615,16 +615,16 @@ int H_WiiPreloadChannel(u32 titleHi, u32 titleLo, u32 *iosVer) {
 	sysLo = (u32)(tmd->sysVersion);
 	if (tmd->sigType != TMD_SIGTYPE_RSA2048 || (size_t)tmdSize < sizeof(struct tmd) ||
 	    tid != (((u64)titleHi << 32) | titleLo)) {
-		log_printf("Title: unexpected TMD layout for %08x-%08x\r\n", titleHi, titleLo);
+		log_printf(LOG_ERROR, "Title: unexpected TMD layout for %08x-%08x\r\n", titleHi, titleLo);
 		ret = -EINVAL;
 		goto out;
 	}
 	if (sysHi != 1 || !sysLo || sysLo > 0xffff) {
-		log_printf("Title: %08x-%08x has no usable IOS (%08x-%08x)\r\n", titleHi, titleLo, sysHi, sysLo);
+		log_printf(LOG_WARNING, "Title: %08x-%08x has no usable IOS (%08x-%08x)\r\n", titleHi, titleLo, sysHi, sysLo);
 		ret = -EINVAL;
 		goto out;
 	}
-	log_printf("Title %08x-%08x requires IOS%u\r\n", titleHi, titleLo, sysLo);
+	log_printf(LOG_INFO, "Title %08x-%08x requires IOS%u\r\n", titleHi, titleLo, sysLo);
 
 	free(tmdBuf);
 	tmdBuf = NULL;
@@ -662,7 +662,7 @@ static void jumpToIOSImage(u32 iosVer) {
 	*(vu32 *)NAND_REG_BANK = NAND_BANK_SLCCMPT;
 	sync();
 
-	log_printf("IOS: image placed at %08x, jumping to %08x\r\n", IOS_IMAGE_PHYS, IOS_IMAGE_PHYS + hdr->hdrSize);
+	log_printf(LOG_INFO, "IOS: image placed at %08x, jumping to %08x\r\n", IOS_IMAGE_PHYS, IOS_IMAGE_PHYS + hdr->hdrSize);
 
 	/* ack IPC flags */
 	HW_IPC_PPCCTRL = HW_IPC_PPCCTRL_Y1 | HW_IPC_PPCCTRL_Y2;
@@ -680,9 +680,9 @@ void H_WiiReloadIOS(u32 iosVer) {
 	int i = 0, ret;
 	u64 tb;
 
-	log_printf("Trying to reload into IOS%d\r\n", iosVer);
+	log_printf(LOG_INFO, "Trying to reload into IOS%d\r\n", iosVer);
 	jumpToIOSImage(iosVer);
-	log_puts("Waiting for IOS...");
+	log_puts(LOG_INFO, "Waiting for IOS...");
 
 	/*
 	 * Wait for the new IOS to signal that its IPC is up.  Don't poke IPC before
@@ -716,7 +716,7 @@ static void __attribute__((noreturn)) wiiExitThread(void *data) {
 
 	(void)data;
 	L_Method = LOG_METHOD_ALL_ODEV;
-	log_printf("\x1b[1;1H\x1b[2JReloading...\r\n");
+	log_printf(LOG_INFO, "\x1b[1;1H\x1b[2JReloading...\r\n");
 	H_PrepareForExecEntry();
 	if (iosVer <= 0)
 		iosVer = IOS_VALID_GUESS;
@@ -724,7 +724,7 @@ static void __attribute__((noreturn)) wiiExitThread(void *data) {
 	H_WiiReloadIOS((u32)iosVer);
 
 	/* IOS is reloaded and ready, hand off to the stub! */
-	log_puts("Handing off to stub...");
+	log_puts(LOG_INFO, "Handing off to stub...");
 	H_VIBlack();
 	stub = (void (*)(void))(MEM1_CACHED_BASE + 0x1800);
 	stub();
@@ -762,7 +762,7 @@ static void __attribute__((noreturn)) channelBootThread(void *data) {
 	int retries = 20;
 
 	L_Method = LOG_METHOD_ALL_ODEV;
-	log_printf("\x1b[1;1H\x1b[2JBooting title %08x-%08x via IOS%u\r\n", args->titleHi, args->titleLo, args->iosVer);
+	log_printf(LOG_INFO, "\x1b[1;1H\x1b[2JBooting title %08x-%08x via IOS%u\r\n", args->titleHi, args->titleLo, args->iosVer);
 	H_PrepareForExecEntry();
 
 	H_WiiReloadIOS(args->iosVer);
@@ -879,8 +879,8 @@ enum wiiInitState {
 #define GET_SFLAG(flag) !!(stateFlags & (flag))
 
 #define DUMP_STATE() \
-	log_printf("H_InitWii: state %s -> %s\r\n", prevStateStr, stateStr); \
-	log_printf("H_InitWii: ahb=%d, srn=%d, mem2=%d, origMINI=%d, curMINI=%d, devsha=%d, ABN=%d, miniInit=%d, miniRld=%d\r\n", \
+	log_printf(LOG_VERBOSE, "H_InitWii: state %s -> %s\r\n", prevStateStr, stateStr); \
+	log_printf(LOG_VERBOSE, "H_InitWii: ahb=%d, srn=%d, mem2=%d, origMINI=%d, curMINI=%d, devsha=%d, ABN=%d, miniInit=%d, miniRld=%d\r\n", \
 		GET_SFLAG(SFLAG_AHBPROT_PERMS), GET_SFLAG(SFLAG_SRNPROT_PERMS), GET_SFLAG(SFLAG_MEM2_ACCESS), \
 		GET_SFLAG(SFLAG_ORIG_MINI), GET_SFLAG(SFLAG_CUR_MINI), GET_SFLAG(SFLAG_RAN_DEVSHA), GET_SFLAG(SFLAG_RAN_ABN), \
 		GET_SFLAG(SFLAG_MINI_INIT), GET_SFLAG(SFLAG_MINI_RELOADED));
@@ -990,7 +990,7 @@ void __attribute__((noreturn)) H_InitWii(void) {
 					panic("Wii: ARMBootNow failed");
 
 				/* say why we don't see MINI, a stale or never-written infohdr looks different */
-				log_printf("Wii: no MINI yet: infohdr err=%d, ptr=0x%08x, ready=0x%08x\r\n", MINI_ValidInfoHdr(),
+				log_printf(LOG_WARNING, "no MINI yet: infohdr err=%d, ptr=0x%08x, ready=0x%08x\r\n", MINI_ValidInfoHdr(),
 					*(vu32 *)(MEM2_UNCACHED_BASE + MEM2_SIZE_WII - 4), MINI_READY_PTR);
 
 				/* loading MINI can be slow in some cases (e.g. Ironic emulator), give it a few retries */
@@ -1044,7 +1044,7 @@ void __attribute__((noreturn)) H_InitWii(void) {
 			armbootnow();
 			/* don't fail here, STATE_ANALYZE_IOS has its own retries */
 			if (!waitMiniReady(MINI_READY_TIMEOUT_RELOAD_US))
-				log_puts("Wii: MINI never signalled ready after ARMBootNow");
+				log_puts(LOG_ERROR, "MINI never signalled ready after ARMBootNow");
 			SET_SFLAG(SFLAG_RAN_ABN, true);
 			GOTO_STATE(STATE_ANALYZE);
 			break;
@@ -1105,7 +1105,7 @@ void __attribute__((noreturn)) H_InitWii(void) {
 			assert(GET_SFLAG(SFLAG_CUR_MINI));
 			if (!GET_SFLAG(SFLAG_MINI_RELOADED) && GET_SFLAG(SFLAG_ORIG_MINI)) {
 				if (!waitMiniReady(MINI_READY_TIMEOUT_FIRST_US))
-					log_puts("Wii: MINI never signalled ready, continuing anyway");
+					log_puts(LOG_ERROR, "MINI never signalled ready, continuing anyway");
 			}
 			miniErr = MINI_Init();
 			if (miniErr != MINI_OK) {
@@ -1113,7 +1113,7 @@ void __attribute__((noreturn)) H_InitWii(void) {
 					GOTO_STATE(STATE_ANALYZE);
 					break;
 				}
-				log_printf("MINI_Init failed with %u\r\n", miniErr);
+				log_printf(LOG_ERROR, "MINI_Init failed with %u\r\n", miniErr);
 				panic("MINI_Init failed");
 			}
 			SET_SFLAG(SFLAG_MINI_INIT, true);
@@ -1200,7 +1200,7 @@ out:
 
 	/* ASCII 'STUBHAXX' */
 	if ((*(vu64 *)(MEM1_UNCACHED_BASE + 0x1804)) == 0x5354554248415858ULL && !GET_SFLAG(SFLAG_ORIG_MINI)) {
-		log_puts("Detected HBC-complatible reload stub");
+		log_puts(LOG_INFO, "Detected HBC-complatible reload stub");
 		H_PlatOps->exit = wiiExit;
 	}
 
@@ -1219,11 +1219,11 @@ out:
 		H_ConsoleInfo.physConsole = CONSOLE_TYPE_WII_U;
 		H_ConsoleInfo.soc = SOC_TYPE_LATTE;
 		H_ConsoleInfo.latteRev = LT_CHIPREVID;
-		log_puts("Detected Wii U vWii");
+		log_puts(LOG_INFO, "Detected Wii U vWii");
 	}
 	if (LT_CHIPREVID == 0x8badf00d) {
 		H_ConsoleInfo.emu = EMU_TYPE_IRONIC;
-		log_puts("Detected Ironic emulator");
+		log_puts(LOG_INFO, "Detected Ironic emulator");
 	}
 	/*
 	 * The stock boot chain under Ironic seems to leave MEM_RANKSEL=1, which
@@ -1232,7 +1232,7 @@ out:
 	 */
 	else if (HW_MEM_RANKSEL == 1 && H_ConsoleInfo.emu != EMU_TYPE_IRONIC) {
 		H_ConsoleInfo.wii.variant = WII_VARIANT_ANY_128M;
-		log_puts("Detected Nintendo Wii NDEV/RVT-H (128 MiB MEM2)");
+		log_puts(LOG_INFO, "Detected Nintendo Wii NDEV/RVT-H (128 MiB MEM2)");
 	}
 
 

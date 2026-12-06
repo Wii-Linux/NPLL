@@ -156,7 +156,7 @@ static void drhInitializeMode(void) {
 
 	ret = drhStartupCommand(dev, out, in, &transaction);
 	if (ret)
-		log_printf("DRH normal-mode setup failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "DRH normal-mode setup failed: %d\r\n", ret);
 }
 
 static int drhShutdownStationCount(struct usbDevice *dev, struct usbEndpoint *out, struct usbEndpoint *in, u16 *transaction, u32 timeout, u8 *count) {
@@ -175,7 +175,7 @@ static int drhShutdownStationCount(struct usbDevice *dev, struct usbEndpoint *ou
 	command[3] = (u8)tag;
 	ret = USB_BulkTransfer(dev, out, command, sizeof(command), &actual, timeout);
 	if (ret || actual != sizeof(command)) {
-		log_printf("DRH station query OUT: USB=%d bytes=%u\r\n", ret, actual);
+		log_printf(LOG_ERROR, "DRH station query OUT: USB=%d bytes=%u\r\n", ret, actual);
 		return ret ? ret : -EIO;
 	}
 
@@ -186,7 +186,7 @@ static int drhShutdownStationCount(struct usbDevice *dev, struct usbEndpoint *ou
 
 		ret = USB_BulkTransfer(dev, in, reply, sizeof(reply), &actual, remaining);
 		if (ret) {
-			log_printf("DRH station query IN: USB=%d bytes=%u\r\n", ret, actual);
+			log_printf(LOG_ERROR, "DRH station query IN: USB=%d bytes=%u\r\n", ret, actual);
 			return ret;
 		}
 
@@ -194,7 +194,7 @@ static int drhShutdownStationCount(struct usbDevice *dev, struct usbEndpoint *ou
 			p = reply + offset;
 			length = ((uint)p[10] << 8) | p[11];
 			if (p[0] != 0x7e || p[1] != 1 || length > actual - offset - 12) {
-				log_printf("DRH station query framing: bytes=%u offset=%u length=%u\r\n", actual, offset, length);
+				log_printf(LOG_ERROR, "DRH station query framing: bytes=%u offset=%u length=%u\r\n", actual, offset, length);
 				return -EIO;
 			}
 
@@ -204,7 +204,7 @@ static int drhShutdownStationCount(struct usbDevice *dev, struct usbEndpoint *ou
 					return -EBUSY;
 
 				if (p[8] || p[9] || length != 55 || p[12] > 2) {
-					log_printf("DRH station query rejected: error=%02x%02x length=%u\r\n", p[8], p[9], length);
+					log_printf(LOG_ERROR, "DRH station query rejected: error=%02x%02x length=%u\r\n", p[8], p[9], length);
 					return -EIO;
 				}
 
@@ -242,7 +242,7 @@ void USBHID_PowerOffDRC(void) {
 	if (!dev || !dev->connected)
 		goto unlock;
 	if (!out || !in) {
-		log_puts("DRH shutdown: CDC bulk endpoints missing");
+		log_puts(LOG_ERROR, "DRH shutdown: CDC bulk endpoints missing");
 		goto unlock;
 	}
 	stationResult = drhShutdownStationCount(dev, out, in, &transaction, 100000, &stationCount);
@@ -256,7 +256,7 @@ void USBHID_PowerOffDRC(void) {
 		command[5] = (u8)((target << 5) | 2);
 		ret = USB_BulkTransfer(dev, out, command, sizeof(command), &actual, 100000);
 		if (ret || actual != sizeof(command))
-			log_printf("DRH shutdown target %u: USB error %d, sent %u/12 bytes\r\n", target, ret, actual);
+			log_printf(LOG_ERROR, "DRH shutdown target %u: USB error %d, sent %u/12 bytes\r\n", target, ret, actual);
 		else
 			sent = true;
 	}
@@ -282,10 +282,10 @@ void USBHID_PowerOffDRC(void) {
 	if (!dev->parent && dev->hc->ops->rootPortDisable) {
 		ret = dev->hc->ops->rootPortDisable(dev->hc, dev->port);
 		if (ret)
-			log_printf("DRH USB disable failed: %d\r\n", ret);
+			log_printf(LOG_ERROR, "DRH USB disable failed: %d\r\n", ret);
 	}
 	else
-		log_puts("DRH USB disable: unsupported topology/controller");
+		log_puts(LOG_ERROR, "DRH USB disable: unsupported topology/controller");
 unlock:
 	USB_UnlockTopology();
 }
@@ -465,7 +465,7 @@ static void drhPoll(void) {
 
 		if (ret < 0) {
 			if (!pad->errorLogged) {
-				log_printf("DRH interrupt poll failed: %d\r\n", ret);
+				log_printf(LOG_ERROR, "DRH interrupt poll failed: %d\r\n", ret);
 				pad->errorLogged = true;
 			}
 			continue;
@@ -508,7 +508,7 @@ static void keyboardPollLocked(void) {
 		}
 		if (ret < 0) {
 			if (!keyboard->errorLogged) {
-				log_printf("keyboard interrupt poll failed: %d\r\n", ret);
+				log_printf(LOG_ERROR, "keyboard interrupt poll failed: %d\r\n", ret);
 				keyboard->errorLogged = true;
 			}
 			continue;
@@ -605,7 +605,7 @@ static int keyboardProbe(struct usbInterface *interface, const struct usbDeviceI
 		return ret;
 	}
 	interface->driverData = keyboard;
-	log_printf("HID boot keyboard bound on bus %u address %u interface %u\r\n",
+	log_printf(LOG_INFO, "HID boot keyboard bound on bus %u address %u interface %u\r\n",
 		interface->device->hc->bus, interface->device->address,
 		interface->descriptor.interfaceNumber);
 
@@ -666,11 +666,11 @@ static int drhProbe(struct usbInterface *interface, const struct usbDeviceId *id
 	if (drh.cdcIn && !drh.cdcArmed) {
 		drh.cdcArmed = !USB_ResidentInArm(interface->device, drh.cdcIn, 1024);
 		if (!drh.cdcArmed)
-			log_puts("DRH CDC receive setup failed");
+			log_puts(LOG_ERROR, "DRH CDC receive setup failed");
 	}
 
 	interface->driverData = pad;
-	log_printf("DRH bound on bus %u address %u interface %u, endpoint %02x/%u\r\n",
+	log_printf(LOG_INFO, "DRH bound on bus %u address %u interface %u, endpoint %02x/%u\r\n",
 		interface->device->hc->bus, interface->device->address,
 		interface->descriptor.interfaceNumber, endpoint->address,
 		endpoint->maxPacketSize);

@@ -7,6 +7,7 @@
  * Copyright (C) 2026 Techflash
  */
 
+#include "npll/log_internal.h"
 #define MODULE "usb-bt"
 
 #include <errno.h>
@@ -440,7 +441,7 @@ static void wiimoteInput(struct btRemote *remote, const u8 *data, u16 length) {
 	button = firstButton(pressed);
 	#if 0
 	if (pressed)
-		log_printf("pressed=%04x button=%04x\r\n", pressed, button);
+		log_printf(LOG_VERBOSE, "pressed=%04x button=%04x\r\n", pressed, button);
 	#endif
 	if (button) {
 		IN_NewEvent(buttonAction(button));
@@ -683,7 +684,7 @@ static void initAdvance(u16 opcode, const u8 *returnParams, u8 length) {
 	else if (adapter.init == BT_INIT_KEYS && opcode == HCI_READ_STORED_LINK_KEY) {
 		adapter.init = BT_INIT_READY;
 		adapter.readyAt = adapter.lastConnectPoll = mftb();
-		log_printf("internal Bluetooth adapter ready with %u stored link key(s)\r\n", adapter.linkKeyCount);
+		log_printf(LOG_INFO, "internal Bluetooth adapter ready with %u stored link key(s)\r\n", adapter.linkKeyCount);
 	}
 }
 
@@ -706,7 +707,7 @@ static void returnLinkKeys(const u8 *parameters, u8 length) {
 		memcpy(key->key, parameters + 6, 16);
 		parameters += 22;
 	}
-	log_printf("Bluetooth controller returned %u stored link key(s)\r\n", count);
+	log_printf(LOG_VERBOSE, "Bluetooth controller returned %u stored link key(s)\r\n", count);
 }
 
 static void pageFinished(void) {
@@ -725,7 +726,7 @@ static void connectionComplete(const u8 *p, u8 length) {
 	if (adapter.pagePending && sameAddress(p + 3, adapter.pageAddress))
 		pageFinished();
 
-	log_printf("Bluetooth connection complete status %02x from %02x:%02x:%02x:%02x:%02x:%02x\r\n",
+	log_printf(LOG_INFO, "Bluetooth connection complete status %02x from %02x:%02x:%02x:%02x:%02x:%02x\r\n",
 		p[0], p[8], p[7], p[6], p[5], p[4], p[3]
 	);
 
@@ -778,7 +779,7 @@ static void hciEvent(const u8 *event, u32 length) {
 		if (plen >= 4u) {
 			opcode = getLE16(p + 2);
 			if (p[0])
-				log_printf("Bluetooth HCI command %04x status %02x\r\n", opcode, p[0]);
+				log_printf(LOG_VERBOSE, "Bluetooth HCI command %04x status %02x\r\n", opcode, p[0]);
 
 			if (adapter.pendingOpcode == opcode)
 				adapter.pendingOpcode = 0;
@@ -796,7 +797,7 @@ static void hciEvent(const u8 *event, u32 length) {
 			/* the radio can't answer an incoming connection while paging */
 			if (adapter.pagePending)
 				hciCommand(HCI_CREATE_CONN_CANCEL, adapter.pageAddress, 6);
-			log_printf("Bluetooth connection request from %02x:%02x:%02x:%02x:%02x:%02x\r\n",
+			log_printf(LOG_INFO, "Bluetooth connection request from %02x:%02x:%02x:%02x:%02x:%02x\r\n",
 				p[5], p[4], p[3], p[2], p[1], p[0]);
 
 			memcpy(params, p, 6);
@@ -821,7 +822,7 @@ static void hciEvent(const u8 *event, u32 length) {
 	}
 	case HCI_EV_AUTH_COMPLETE: {
 		if (plen >= 3u) {
-			log_printf("Bluetooth authentication complete status %02x handle %03x\r\n",
+			log_printf(LOG_VERBOSE, "Bluetooth authentication complete status %02x handle %03x\r\n",
 				p[0], getLE16(p + 1) & 0x0fffu);
 
 			if (!p[0]) {
@@ -836,7 +837,7 @@ static void hciEvent(const u8 *event, u32 length) {
 		if (plen >= 4u) {
 			handle = getLE16(p + 1) & 0x0fffu;
 			remote = remoteByHandle(handle);
-			log_printf("Bluetooth encryption change status %02x handle %03x enabled %u\r\n",
+			log_printf(LOG_VERBOSE, "Bluetooth encryption change status %02x handle %03x enabled %u\r\n",
 				p[0], handle, p[3]);
 
 			if (!p[0] && p[3] && remote) {
@@ -852,7 +853,7 @@ static void hciEvent(const u8 *event, u32 length) {
 	}
 	case HCI_EV_PIN_CODE_REQUEST: {
 		if (plen >= 6) {
-			log_puts("rejecting Bluetooth PIN request (pairing is disabled)");
+			log_puts(LOG_VERBOSE, "rejecting Bluetooth PIN request (pairing is disabled)");
 			hciAddressCommand(HCI_PIN_CODE_NEG_REPLY, p);
 		}
 		break;
@@ -861,11 +862,11 @@ static void hciEvent(const u8 *event, u32 length) {
 		if (plen >= 6u) {
 			key = findLinkKey(p);
 			if (key) {
-				log_puts("replying with stored Bluetooth link key");
+				log_puts(LOG_VERBOSE, "replying with stored Bluetooth link key");
 				replyLinkKey(p, key->key);
 			}
 			else {
-				log_puts("rejecting unknown Bluetooth link-key request");
+				log_puts(LOG_WARNING, "rejecting unknown Bluetooth link-key request");
 				hciAddressCommand(HCI_LINK_KEY_NEG_REPLY, p);
 			}
 		}
@@ -961,7 +962,7 @@ static void tryStoredRemote(void) {
 		if (!hciCommand(HCI_CREATE_CONNECTION, params, sizeof(params))) {
 			adapter.pagePending = true;
 			memcpy(adapter.pageAddress, address, 6);
-			log_printf("paging stored Wii Remote %02x:%02x:%02x:%02x:%02x:%02x\r\n",
+			log_printf(LOG_INFO, "paging stored Wii Remote %02x:%02x:%02x:%02x:%02x:%02x\r\n",
 				address[5], address[4], address[3],
 				address[2], address[1], address[0]);
 		}
@@ -979,7 +980,7 @@ static void btPollLocked(void) {
 	pollEndpoint(adapter.eventIn, true);
 	pollEndpoint(adapter.aclIn, false);
 	if (adapter.pendingOpcode && T_HasElapsed(adapter.pendingAt, BT_COMMAND_TIMEOUT_US)) {
-		log_printf("Bluetooth HCI command %04x timed out; resetting controller\r\n", adapter.pendingOpcode);
+		log_printf(LOG_ERROR, "Bluetooth HCI command %04x timed out; resetting controller\r\n", adapter.pendingOpcode);
 		adapter.pendingOpcode = 0;
 		adapter.commandHead = adapter.commandCount = 0;
 		adapter.pagePending = false;
@@ -1034,7 +1035,7 @@ void WM_BluetoothDisconnectAll(void) {
 		any = true;
 	}
 	if (any)
-		log_puts("disconnecting Wii Remotes before shutdown");
+		log_puts(LOG_INFO, "disconnecting Wii Remotes before shutdown");
 
 	while (!T_HasElapsed(start, BT_SHUTDOWN_TIMEOUT_US)) {
 		pollEndpoint(adapter.eventIn, true);
@@ -1089,7 +1090,7 @@ static int btProbe(struct usbInterface *interface, const struct usbDeviceId *id)
 	}
 
 	if (!adapter.eventIn || !adapter.aclIn || !adapter.aclOut) {
-		log_puts("internal Bluetooth endpoint topology incomplete");
+		log_puts(LOG_ERROR, "internal Bluetooth endpoint topology incomplete");
 		memset(&adapter, 0, sizeof(adapter));
 		return -ENODEV;
 	}
@@ -1099,13 +1100,13 @@ static int btProbe(struct usbInterface *interface, const struct usbDeviceId *id)
 
 	ret = USB_ResidentInArm(interface->device, adapter.eventIn, BT_EVENT_SIZE);
 	if (ret) {
-		log_printf("Bluetooth event endpoint arm failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "Bluetooth event endpoint arm failed: %d\r\n", ret);
 		goto fail;
 	}
 
 	ret = USB_ResidentInArm(interface->device, adapter.aclIn, BT_ACL_SIZE);
 	if (ret) {
-		log_printf("Bluetooth ACL endpoint arm failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "Bluetooth ACL endpoint arm failed: %d\r\n", ret);
 		USB_ResidentInStop(interface->device, adapter.eventIn);
 		goto fail;
 	}
@@ -1114,13 +1115,13 @@ static int btProbe(struct usbInterface *interface, const struct usbDeviceId *id)
 
 	ret = hciCommand(HCI_RESET, NULL, 0);
 	if (ret) {
-		log_printf("Bluetooth HCI reset submission failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "Bluetooth HCI reset submission failed: %d\r\n", ret);
 		USB_ResidentInStop(interface->device, adapter.aclIn);
 		USB_ResidentInStop(interface->device, adapter.eventIn);
 		goto fail;
 	}
 
-	log_printf("internal Bluetooth bound on bus %u address %u\r\n", interface->device->hc->bus, interface->device->address);
+	log_printf(LOG_INFO, "internal Bluetooth bound on bus %u address %u\r\n", interface->device->hc->bus, interface->device->address);
 	return 0;
 fail:
 	interface->driverData = NULL;

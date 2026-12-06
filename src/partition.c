@@ -36,13 +36,13 @@ static uint probeMBR(struct blockDevice *bdev) {
 
 	ret = B_ReadDevice(bdev, _mbr, 512, 0);
 	if (ret != 512) {
-		log_printf("read failed trying to probe for MBR: %zd\r\n", ret);
+		log_printf(LOG_ERROR, "read failed trying to probe for MBR: %zd\r\n", ret);
 		return 0;
 	}
 
 	/* check MBR signature */
 	if (mbr->sig[0] != 0x55 || mbr->sig[1] != 0xAA) {
-		log_printf("no MBR signature, got %02x %02x\r\n", mbr->sig[0], mbr->sig[1]);
+		log_printf(LOG_VERBOSE, "no MBR signature, got %02x %02x\r\n", mbr->sig[0], mbr->sig[1]);
 		return 0;
 	}
 
@@ -53,18 +53,18 @@ static uint probeMBR(struct blockDevice *bdev) {
 			continue;
 
 		if (entries[i].lbaStart == 0) {
-			log_printf("part w/ valid type (0x%02x) & size (0x%04x sect) but 0 size, ignoring\r\n", entries[i].type, npll_le32_to_cpu(entries[i].sectors));
+			log_printf(LOG_WARNING, "part w/ valid type (0x%02x) & size (0x%04x sect) but 0 size, ignoring\r\n", entries[i].type, npll_le32_to_cpu(entries[i].sectors));
 			continue;
 		}
 
 		/* stash an extended partition */
 		if (entries[i].type == MBR_TYPE_EXTENDED_CHS) {
-			log_puts("ignoring CHS-based extended partition");
+			log_puts(LOG_WARNING, "ignoring CHS-based extended partition");
 			continue;
 		}
 		if (entries[i].type == MBR_TYPE_EXTENDED_LBA) {
 			if (extendedOff) {
-				log_puts("ignoring additional extended partition");
+				log_puts(LOG_WARNING, "ignoring additional extended partition");
 				continue;
 			}
 			firstExtOff = extendedOff = (u64)npll_le32_to_cpu(entries[i].lbaStart) * bdev->blockSize;
@@ -85,19 +85,19 @@ static uint probeMBR(struct blockDevice *bdev) {
 	while (extendedOff && count < MAX_PARTITIONS) {
 		/* a corrupt chain can loop without ever yielding a logical partition */
 		if (++ebrCount > MAX_EBR_CHAIN) {
-			log_puts("EBR chain too long, giving up");
+			log_puts(LOG_ERROR, "EBR chain too long, giving up");
 			break;
 		}
-		log_printf("consuming extended partition @ 0x%llx, count=%d\r\n", extendedOff, count);
+		log_printf(LOG_VERBOSE, "consuming extended partition @ 0x%llx, count=%d\r\n", extendedOff, count);
 
 		ret = B_ReadDevice(bdev, _mbr, 512, extendedOff);
 		if (ret != 512) {
-			log_printf("read failed trying to probe for extended partitions: %zd\r\n", ret);
+			log_printf(LOG_ERROR, "read failed trying to probe for extended partitions: %zd\r\n", ret);
 			return count; /* we at least got something */
 		}
 
 		if (mbr->sig[0] != 0x55 || mbr->sig[1] != 0xaa) {
-			log_printf("no EBR signature, got %02x %02x\r\n", mbr->sig[0], mbr->sig[1]);
+			log_printf(LOG_VERBOSE, "no EBR signature, got %02x %02x\r\n", mbr->sig[0], mbr->sig[1]);
 			return count;
 		}
 
@@ -113,7 +113,7 @@ static uint probeMBR(struct blockDevice *bdev) {
 			 */
 			if (entries[i].type == MBR_TYPE_EXTENDED_CHS || entries[i].type == MBR_TYPE_EXTENDED_LBA) {
 				if (extIdx != -1) {
-					log_puts("ignoring additional extended partition in EBR");
+					log_puts(LOG_WARNING, "ignoring additional extended partition in EBR");
 					continue;
 				}
 				extIdx = (int)i;
@@ -121,7 +121,7 @@ static uint probeMBR(struct blockDevice *bdev) {
 			}
 
 			if (entries[i].lbaStart == 0) {
-				log_printf("part w/ valid type (0x%02x) & size (0x%04x sect) but 0 size, ignoring\r\n", entries[i].type, npll_le32_to_cpu(entries[i].sectors));
+				log_printf(LOG_WARNING, "part w/ valid type (0x%02x) & size (0x%04x sect) but 0 size, ignoring\r\n", entries[i].type, npll_le32_to_cpu(entries[i].sectors));
 				continue;
 			}
 
@@ -139,18 +139,18 @@ static uint probeMBR(struct blockDevice *bdev) {
 
 		/* are we there yet? */
 		if (extIdx == -1) {
-			log_puts("end of extended partitions");
+			log_puts(LOG_VERBOSE, "end of extended partitions");
 			break;
 		}
 		else {
 			if (entries[extIdx].lbaStart == 0) {
-				log_puts("extended partition with lbaStart==0, cannot continue");
+				log_puts(LOG_ERROR, "extended partition with lbaStart==0, cannot continue");
 				break;
 			}
 			/* LBA Start of the next EBR is relative to the 1st EBR (why would they do that....) */
 			nextOff = firstExtOff + ((u64)npll_le32_to_cpu(entries[extIdx].lbaStart) * bdev->blockSize);
 			if (nextOff <= extendedOff) {
-				log_puts("EBR chain does not advance, giving up");
+				log_puts(LOG_WARNING, "EBR chain does not advance, giving up");
 				break;
 			}
 			extendedOff = nextOff;
@@ -182,12 +182,12 @@ static int probeGPT(struct blockDevice *bdev) {
 
 	ret = B_ReadDevice(bdev, _sect, 512, 0);
 	if (ret != 512) {
-		log_printf("read failed trying to probe for PMBR: %zd\r\n", ret);
+		log_printf(LOG_ERROR, "read failed trying to probe for PMBR: %zd\r\n", ret);
 		return -1;
 	}
 
 	if (pmbr->sig[0] != 0x55 || pmbr->sig[1] != 0xAA) {
-		log_printf("no PMBR signature, got %02x %02x\r\n", pmbr->sig[0], pmbr->sig[1]);
+		log_printf(LOG_VERBOSE, "no PMBR signature, got %02x %02x\r\n", pmbr->sig[0], pmbr->sig[1]);
 		return -1;
 	}
 
@@ -197,17 +197,17 @@ static int probeGPT(struct blockDevice *bdev) {
 	gptLBA = npll_le32_to_cpu(pmbr->entries[0].lbaStart);
 	ret = B_ReadDevice(bdev, _sect, 512, gptLBA * bdev->blockSize);
 	if (ret != 512) {
-		log_printf("read failed trying to probe for GPT: %zd\r\n", ret);
+		log_printf(LOG_ERROR, "read failed trying to probe for GPT: %zd\r\n", ret);
 		return 0;
 	}
 
 	if (memcmp(gpt->magic, "EFI PART", sizeof(gpt->magic))) {
-		log_puts("bad GPT magic");
+		log_puts(LOG_VERBOSE, "bad GPT magic");
 		return 0;
 	}
 
 	if (gpt->hdrRev != 0x00000100) {
-		log_printf("bad GPT rev: %08x\r\n", gpt->hdrRev);
+		log_printf(LOG_WARNING, "bad GPT rev: %08x\r\n", gpt->hdrRev);
 		return 0;
 	}
 
@@ -216,11 +216,11 @@ static int probeGPT(struct blockDevice *bdev) {
 	entrySize = npll_le32_to_cpu(gpt->entrySize);
 	/* spec: 128 * 2^n; zero would never advance curOff, undersized would misparse */
 	if (entrySize < sizeof(struct gptEntry) || entrySize > 512 || (entrySize & 7)) {
-		log_printf("refusing to parse GPT with bad entry size %zd\r\n", entrySize);
+		log_printf(LOG_ERROR, "refusing to parse GPT with bad entry size %zd\r\n", entrySize);
 		return 0;
 	}
 	if (numEntries > MAX_GPT_ENTRIES) {
-		log_printf("GPT claims %zu entries, only scanning the first %u\r\n", numEntries, MAX_GPT_ENTRIES);
+		log_printf(LOG_WARNING, "GPT claims %zu entries, only scanning the first %u\r\n", numEntries, MAX_GPT_ENTRIES);
 		numEntries = MAX_GPT_ENTRIES;
 	}
 
@@ -231,14 +231,14 @@ static int probeGPT(struct blockDevice *bdev) {
 	for (i = 0; i < numEntries && count < MAX_PARTITIONS; i++) {
 		ret = B_ReadDevice(bdev, _sect, 512, curOff);
 		if (ret != 512) {
-			log_printf("read failed trying to probe for GPT entry: %zd\r\n", ret);
+			log_printf(LOG_ERROR, "read failed trying to probe for GPT entry: %zd\r\n", ret);
 			return (int)count;
 		}
 
 		if (!memcmp(entry->typeGUID, nullGUID, sizeof(entry->typeGUID)))
 			goto skip;
 		if (npll_le64_to_cpu(entry->endLBA) < npll_le64_to_cpu(entry->startLBA)) {
-			log_printf("GPT entry %u has end < start, ignoring\r\n", i);
+			log_printf(LOG_WARNING, "GPT entry %u has end < start, ignoring\r\n", i);
 			goto skip;
 		}
 
@@ -269,14 +269,14 @@ void P_ProbePartitions(struct blockDevice *bdev) {
 
 	if (count > 0) {
 		bdev->numPartitions = (uint)count;
-		log_printf("found %d GPT partition(s) on %s\r\n", count, bdev->name);
+		log_printf(LOG_INFO, "found %d GPT partition(s) on %s\r\n", count, bdev->name);
 		return;
 	}
 
 	count = (int)probeMBR(bdev);
 	if (count > 0) {
 		bdev->numPartitions = (uint)count;
-		log_printf("found %d MBR partition(s) on %s\r\n", count, bdev->name);
+		log_printf(LOG_INFO, "found %d MBR partition(s) on %s\r\n", count, bdev->name);
 		return;
 	}
 
@@ -290,5 +290,5 @@ none:
 	bdev->partitions[0]->type = 0;
 	bdev->partitions[0]->index = 0;
 	bdev->numPartitions = 1;
-	log_printf("no partition table on %s, using whole device\r\n", bdev->name);
+	log_printf(LOG_INFO, "no partition table on %s, using whole device\r\n", bdev->name);
 }

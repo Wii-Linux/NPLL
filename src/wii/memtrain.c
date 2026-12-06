@@ -53,7 +53,7 @@ static bool haveSavedMap;
 static bool appendRequested;
 
 static void __attribute__((noreturn)) restartNPLL(void) {
-	log_puts("Restarting NPLL");
+	log_puts(LOG_INFO, "Restarting NPLL");
 	IRQ_Disable();
 	dcache_flush((const void *)MEM1_CACHED_BASE, H_MEM1Size);
 	icache_invalidate((void *)MEM1_CACHED_BASE, H_LowImageEnd - MEM1_CACHED_BASE);
@@ -87,8 +87,8 @@ static void __attribute__((noreturn)) memTrainThread(void *data) {
 
 	(void)data;
 	L_Method = LOG_METHOD_ALL_ODEV;
-	log_printf("\x1b[1;1H\x1b[2JMEM1 suspend training is running.\r\n");
-	log_puts("The screen stays off until it is finished, then NPLL comes back.");
+	log_printf(LOG_INFO, "\x1b[1;1H\x1b[2JMEM1 suspend training is running.\r\n");
+	log_puts(LOG_INFO, "The screen stays off until it is finished, then NPLL comes back.");
 
 	/* drop the analog signal once, before PrepareForExecEntry tears the I2C driver down */
 	H_VIAnalogKill();
@@ -304,7 +304,7 @@ static int storeMapRetrying(u32 *step) {
 			return 0;
 		}
 
-		log_printf("Save attempt %u failed at step %u: %d\r\n", attempt, *step, ret);
+		log_printf(LOG_ERROR, "Save attempt %u failed at step %u: %d\r\n", attempt, *step, ret);
 		/* start over with a clean slate, also close /dev/fs */
 		IOS_Reset();
 		mdelay(SAVE_RETRY_MS);
@@ -318,7 +318,7 @@ static void __attribute__((noreturn)) saveThread(void *data) {
 	int ret;
 
 	L_Method = LOG_METHOD_ALL_ODEV;
-	log_printf("\x1b[1;1H\x1b[2JSaving the MEM1 map through IOS%u...\r\n", iosVer);
+	log_printf(LOG_INFO, "\x1b[1;1H\x1b[2JSaving the MEM1 map through IOS%u...\r\n", iosVer);
 	H_PrepareForExecEntry();
 	H_VIDisable();
 
@@ -327,9 +327,9 @@ static void __attribute__((noreturn)) saveThread(void *data) {
 
 	ret = storeMapRetrying(&step);
 	if (ret)
-		log_printf("Saving failed at step %u: %d\r\n", step, ret);
+		log_printf(LOG_ERROR, "Saving failed at step %u: %d\r\n", step, ret);
 	else
-		log_puts("Saved");
+		log_puts(LOG_INFO, "Saved");
 
 	if (ret) {
 		/* show the result again after the restart, with the error, so it can be retried */
@@ -406,7 +406,7 @@ static void startSave(void) {
 
 	ret = H_WiiPreloadIOS(SAVE_IOS);
 	if (ret) {
-		log_printf("Can't save: IOS%u preload failed: %d\r\n", SAVE_IOS, ret);
+		log_printf(LOG_ERROR, "Can't save: IOS%u preload failed: %d\r\n", SAVE_IOS, ret);
 		return;
 	}
 
@@ -442,13 +442,13 @@ void H_MemTrainLoadMap(void) {
 
 	fd = FS_Open(MAP_PATH);
 	if (fd < 0) {
-		log_puts("No MEM1 map saved: suspend won't downclock until training has been run");
+		log_puts(LOG_WARNING, "No MEM1 map saved: suspend won't downclock until training has been run");
 		return;
 	}
 
 	size = FS_GetSize(fd);
 	if (size < 16 || size > (ssize_t)sizeof(mapFile)) {
-		log_printf("MEM1 map has a bad size: %d\r\n", (int)size);
+		log_printf(LOG_ERROR, "MEM1 map has a bad size: %d\r\n", (int)size);
 		FS_Close(fd);
 		return;
 	}
@@ -456,7 +456,7 @@ void H_MemTrainLoadMap(void) {
 	FS_Close(fd);
 	if (got != size || map->magic != PM_RECOVERY_MAGIC || map->count > PM_MAX_WORDS ||
 	    size != (ssize_t)(sizeof(*map) + 4 * map->count)) {
-		log_puts("MEM1 map is unreadable or corrupt, ignoring it");
+		log_puts(LOG_ERROR, "MEM1 map is unreadable or corrupt, ignoring it");
 		return;
 	}
 	memcpy(savedMap, mapFile, (size_t)size);
@@ -464,15 +464,15 @@ void H_MemTrainLoadMap(void) {
 
 	if (MINI_IPCExchange(&req, IPC_MINI_CODE_PM_SUPPORTED, 400, 3, 0) != MINI_OK ||
 	    req.args[0] != IPC_MINI_PM_MAGIC || req.args[1] < IPC_MINI_PM_VERSION_MEM1MAP) {
-		log_puts("This MINI can't take a MEM1 map");
+		log_puts(LOG_ERROR, "This MINI can't take a MEM1 map");
 		return;
 	}
 
 	dcache_flush(mapFile, (size_t)size);
 	if (MINI_IPCExchange(&req, IPC_MINI_CODE_PM_LOAD_MEM1MAP, 400, 3, 1, (u32)(uintptr_t)virtToPhys(mapFile)) != MINI_OK || req.args[0] != 1) {
-		log_puts("MINI rejected the MEM1 map");
+		log_puts(LOG_ERROR, "MINI rejected the MEM1 map");
 		return;
 	}
-	log_printf("MEM1 map loaded: suspend idle at %s, %u entries to repair\r\n",
+	log_printf(LOG_INFO, "MEM1 map loaded: suspend idle at %s, %u entries to repair\r\n",
 		   clockName(map->fxdiv), map->count);
 }

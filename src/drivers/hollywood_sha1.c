@@ -48,7 +48,7 @@ static int sha1Reset(void) {
 
 	while (regs->ctrl & SHA_CTRL_EXEC) {
 		if (T_HasElapsed(tb, 100 * 1000)) {
-			log_printf("timeout on SHA-1 eng to be free, ctrl=0x%08x\r\n", regs->ctrl);
+			log_printf(LOG_ERROR, "timeout on SHA-1 eng to be free, ctrl=0x%08x\r\n", regs->ctrl);
 			IRQ_Restore(irqs);
 			return -ETIMEDOUT;
 		}
@@ -58,7 +58,7 @@ static int sha1Reset(void) {
 	regs->ctrl = 0;
 	while (regs->ctrl & SHA_CTRL_EXEC) {
 		if (T_HasElapsed(tb, 100 * 1000)) {
-			log_printf("timeout on SHA-1 eng to reset, ctrl=0x%08x\r\n", regs->ctrl);
+			log_printf(LOG_ERROR, "timeout on SHA-1 eng to reset, ctrl=0x%08x\r\n", regs->ctrl);
 			IRQ_Restore(irqs);
 			return -ETIMEDOUT;
 		}
@@ -80,24 +80,24 @@ int H_SHA1Process(const void *in, u32 *out, size_t size) {
 	irqs = IRQ_DisableSave();
 
 	if (size < 64 || size & 63) {
-		log_printf("H_SHA1Process: invalid size: %zu\r\n", size);
+		log_printf(LOG_ERROR, "H_SHA1Process: invalid size: %zu\r\n", size);
 		IRQ_Restore(irqs);
 		return -EINVAL;
 	}
 	if ((uintptr_t)in & 63 || !in) {
-		log_printf("H_SHA1Process: invalid source: %08x\r\n", (u32)(uintptr_t)in);
+		log_printf(LOG_ERROR, "H_SHA1Process: invalid source: %08x\r\n", (u32)(uintptr_t)in);
 		IRQ_Restore(irqs);
 		return -EINVAL;
 	}
 	if ((uintptr_t)out & 3 || !out) {
-		log_printf("H_SHA1Process: invalid dest: %08x\r\n", (u32)(uintptr_t)out);
+		log_printf(LOG_ERROR, "H_SHA1Process: invalid dest: %08x\r\n", (u32)(uintptr_t)out);
 		IRQ_Restore(irqs);
 		return -EINVAL;
 	}
 
 	ret = sha1Reset();
 	if (ret) {
-		log_printf("H_SHA1Process: sha1Reset failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "H_SHA1Process: sha1Reset failed: %d\r\n", ret);
 		IRQ_Restore(irqs);
 		return ret;
 	}
@@ -118,7 +118,7 @@ int H_SHA1Process(const void *in, u32 *out, size_t size) {
 		tb = mftb();
 		while (regs->ctrl & SHA_CTRL_EXEC) {
 			if (T_HasElapsed(tb, 100 * 1000)) {
-				log_printf("H_SHA1Process: timeout on SHA-1 eng to finish, ctrl=0x%08x\r\n", regs->ctrl);
+				log_printf(LOG_ERROR, "H_SHA1Process: timeout on SHA-1 eng to finish, ctrl=0x%08x\r\n", regs->ctrl);
 				IRQ_Restore(irqs);
 				return -ETIMEDOUT;
 			}
@@ -145,7 +145,7 @@ int H_SHA1Process(const void *in, u32 *out, size_t size) {
 static void sha1Init(void) {
 	int ret = sha1Reset();
 	if (ret) {
-		log_printf("sha1Reset failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "sha1Reset failed: %d\r\n", ret);
 		sha1Drv.state = DRIVER_STATE_FAULTED;
 		return;
 	}

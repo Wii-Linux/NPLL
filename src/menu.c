@@ -152,7 +152,7 @@ static void selectCurrentEntry(void) {
 		if (e == &sysInfoEntry || e == &toolsEntry || e->selected == UI_UpLevel)
 			e->selected(e);
 		else
-			log_puts("Drivers are still initializing, try again shortly");
+			log_puts(LOG_INFO, "Drivers are still initializing, try again shortly");
 		return;
 	}
 	uiActionActive = true;
@@ -424,9 +424,11 @@ static void drawBodySeparator(const struct outputDevice *odev, uint bodyHeight) 
 
 static void drawLogs(const struct outputDevice *odev, uint logHeight) {
 	const char *memlogStart, *memlogEnd, *lineStart, *lineEnd, *cur, *lineStarts[MENU_LOG_LINES_MAX];
-	uint lineLens[MENU_LOG_LINES_MAX], curLine = 0, totalLines, firstLine, idx, i, maxLen;
+	uint lineLens[MENU_LOG_LINES_MAX], lineTag[MENU_LOG_LINES_MAX], tagLen, curLine = 0, totalLines, firstLine, idx, i, maxLen;
 	int j;
 	bool cutOff;
+	enum logLevel level, lineLevels[MENU_LOG_LINES_MAX];
+	const char *tag, *tagPos;
 
 	assert(logHeight <= MENU_LOG_LINES_MAX);
 
@@ -444,9 +446,30 @@ static void drawLogs(const struct outputDevice *odev, uint logHeight) {
 			if (lineEnd > lineStart && lineEnd[-1] == '\r')
 				lineEnd--;
 
-			lineStarts[idx] = lineStart;
-			lineLens[idx] = (uint)(lineEnd - lineStart);
-			curLine++;
+			/* each line starts with a level marker; hide it, and skip lines below the minimum */
+			level = LOG_INFO;
+			if (lineStart < lineEnd && (u8)*lineStart >= L_LEVEL_MARK_BASE && (u8)*lineStart < L_LEVEL_MARK_BASE + LOG_LEVEL_COUNT) {
+				level = (enum logLevel)((u8)*lineStart - L_LEVEL_MARK_BASE);
+				lineStart++;
+			}
+
+			if (level >= L_MinLevel) {
+				lineStarts[idx] = lineStart;
+				lineLens[idx] = (uint)(lineEnd - lineStart);
+				lineLevels[idx] = level;
+
+				/* find the level indicator after the subsystem, so only it gets colored */
+				tag = L_LevelTag[level];
+				tagLen = (uint)strlen(tag);
+				lineTag[idx] = (uint)-1;
+				for (tagPos = lineStart; tagPos + tagLen <= lineEnd; tagPos++) {
+					if (!memcmp(tagPos, tag, tagLen)) {
+						lineTag[idx] = (uint)(tagPos - lineStart);
+						break;
+					}
+				}
+				curLine++;
+			}
 			lineStart = cur + 1;
 		}
 		cur++;
@@ -483,8 +506,18 @@ static void drawLogs(const struct outputDevice *odev, uint logHeight) {
 			cutOff = true;
 		}
 
-		for (j = 0; (uint)j < maxLen; j++)
-			odev->writeChar(odev, lineStarts[(firstLine + i) % MENU_LOG_LINES_MAX][j]);
+		idx = (firstLine + i) % MENU_LOG_LINES_MAX;
+		tagLen = (uint)strlen(L_LevelTag[lineLevels[idx]]);
+		for (j = 0; (uint)j < maxLen; j++) {
+			if (lineTag[idx] != (uint)-1 && (uint)j == lineTag[idx])
+				odev->writeStr(odev, L_LevelColor[lineLevels[idx]]);
+			odev->writeChar(odev, lineStarts[idx][j]);
+			if (lineTag[idx] != (uint)-1 && (uint)j == lineTag[idx] + tagLen - 1)
+				odev->writeStr(odev, L_COLOR_RESET);
+		}
+		/* indicator may have been cut off by the line length */
+		if (lineTag[idx] != (uint)-1 && lineTag[idx] + tagLen > maxLen)
+			odev->writeStr(odev, L_COLOR_RESET);
 
 		if (cutOff)
 			odev->writeStr(odev, "...");
@@ -784,7 +817,7 @@ void UI_AddPart(struct partition *part) {
 
 	num = C_Probe(&entries, &timeout, &defaultEntry, &globals);
 	if (num < 0) {
-		log_printf("C_Probe failed for partition %u of %s\r\n", part->index, part->bdev->name);
+		log_printf(LOG_ERROR, "C_Probe failed for partition %u of %s\r\n", part->index, part->bdev->name);
 		return;
 	}
 
@@ -848,7 +881,7 @@ void UI_DelPart(struct partition *part) {
 	}
 
 	for (i = 0; i < partitions[partToDel].numEntries; i++) {
-		log_printf("deleting entry %u of part %u\r\n", i, partToDel);
+		log_printf(LOG_VERBOSE, "deleting entry %u of part %u\r\n", i, partToDel);
 		C_FreeEntryData(&partitions[partToDel].entries[i]);
 		UI_DelEntry(&rootMenu, &partitions[partToDel].entries[i]);
 	}

@@ -88,20 +88,20 @@ static int botReset(struct usbMassStorage *storage) {
 	);
 
 	if (ret < 0) {
-		log_printf("BOT class reset failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "BOT class reset failed: %d\r\n", ret);
 		return ret;
 	}
 	msleep(10);
 
 	ret = USB_ClearHalt(storage->interface->device, storage->bulkIn);
 	if (ret) {
-		log_printf("BOT clear IN halt failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "BOT clear IN halt failed: %d\r\n", ret);
 		return ret;
 	}
 
 	ret = USB_ClearHalt(storage->interface->device, storage->bulkOut);
 	if (ret)
-		log_printf("BOT clear OUT halt failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "BOT clear OUT halt failed: %d\r\n", ret);
 
 	return ret;
 }
@@ -133,7 +133,7 @@ static int botCommandLocked(struct usbMassStorage *storage, u8 lun, const u8 *cd
 	actual = 0;
 	ret = USB_BulkTransfer(storage->interface->device, storage->bulkOut, &cbw, sizeof(cbw), &actual, storage->commandTimeoutUsecs);
 	if (ret || actual != sizeof(cbw)) {
-		log_printf("CBW tag %08x failed: ret %d, actual %u\r\n", tag, ret, actual);
+		log_printf(LOG_ERROR, "CBW tag %08x failed: ret %d, actual %u\r\n", tag, ret, actual);
 		goto recover;
 	}
 
@@ -150,7 +150,7 @@ static int botCommandLocked(struct usbMassStorage *storage, u8 lun, const u8 *cd
 			input ? storage->bulkIn : storage->bulkOut,
 			data, dataLength, &actual, storage->commandTimeoutUsecs);
 		if (ret) {
-			log_printf("data phase tag %08x failed: ret %d, actual %u/%u\r\n",
+			log_printf(LOG_ERROR, "data phase tag %08x failed: ret %d, actual %u/%u\r\n",
 				tag, ret, actual, dataLength);
 			goto recover;
 		}
@@ -165,18 +165,18 @@ static int botCommandLocked(struct usbMassStorage *storage, u8 lun, const u8 *cd
 	actual = 0;
 	ret = USB_BulkTransfer(storage->interface->device, storage->bulkIn, &csw, sizeof(csw), &actual, storage->commandTimeoutUsecs);
 	if (ret || actual != sizeof(csw)) {
-		log_printf("CSW tag %08x failed: ret %d, actual %u\r\n", tag, ret, actual);
+		log_printf(LOG_ERROR, "CSW tag %08x failed: ret %d, actual %u\r\n", tag, ret, actual);
 		goto recover;
 	}
 
 	if (npll_le32_to_cpu(csw.signature) != USB_BOT_CSW_SIGNATURE || npll_le32_to_cpu(csw.tag) != tag) {
-		log_printf("invalid CSW for tag %08x: signature %08x, tag %08x\r\n", tag, npll_le32_to_cpu(csw.signature), npll_le32_to_cpu(csw.tag));
+		log_printf(LOG_ERROR, "invalid CSW for tag %08x: signature %08x, tag %08x\r\n", tag, npll_le32_to_cpu(csw.signature), npll_le32_to_cpu(csw.tag));
 		goto phaseError;
 	}
 
 	residue = npll_le32_to_cpu(csw.residue);
 	if (residue > dataLength) {
-		log_printf("invalid CSW residue %u/%u for tag %08x\r\n", residue, dataLength, tag);
+		log_printf(LOG_ERROR, "invalid CSW residue %u/%u for tag %08x\r\n", residue, dataLength, tag);
 		goto phaseError;
 	}
 
@@ -187,7 +187,7 @@ static int botCommandLocked(struct usbMassStorage *storage, u8 lun, const u8 *cd
 		return 0;
 
 	if (csw.status == 1) {
-		log_printf("command tag %08x failed, residue %u/%u\r\n", tag, residue, dataLength);
+		log_printf(LOG_ERROR, "command tag %08x failed, residue %u/%u\r\n", tag, residue, dataLength);
 		return -EIO;
 	}
 
@@ -195,7 +195,7 @@ phaseError:
 	ret = -EIO;
 recover:
 	if (botReset(storage))
-		log_puts("BOT reset recovery failed");
+		log_puts(LOG_ERROR, "BOT reset recovery failed");
 
 	return ret ? ret : -EIO;
 }
@@ -234,7 +234,7 @@ static int scsiReady(struct usbMassStorage *storage, u8 lun) {
 		if (scsiRequestSense(storage, lun, sense, 18))
 			break;
 
-		log_printf("LUN %u readiness sense %x/%02x/%02x\r\n", lun, sense[2] & 0x0fu, sense[12], sense[13]);
+		log_printf(LOG_VERBOSE, "LUN %u readiness sense %x/%02x/%02x\r\n", lun, sense[2] & 0x0fu, sense[12], sense[13]);
 
 		/*
 		 * NOT READY / becoming ready and the one-shot UNIT ATTENTION
@@ -374,7 +374,7 @@ static int setupLun(struct usbMassStorage *storage, u8 lunNumber) {
 		memset(sense, 0, sizeof(sense));
 		if (!scsiRequestSense(storage, lunNumber, sense, 18)) {
 			u8 key = sense[2] & 0x0fu;
-			log_printf("LUN %u INQUIRY sense %x/%02x/%02x\r\n", lunNumber, key, sense[12], sense[13]);
+			log_printf(LOG_VERBOSE, "LUN %u INQUIRY sense %x/%02x/%02x\r\n", lunNumber, key, sense[12], sense[13]);
 
 			/*
 			 * NOT READY and UNIT ATTENTION are normal while removable
@@ -418,7 +418,7 @@ static int setupLun(struct usbMassStorage *storage, u8 lunNumber) {
 	lun->bdev.flags = BLOCK_FLAG_STANDARD;
 	B_RegisterAsync(&lun->bdev);
 	lun->registered = true;
-	log_printf("LUN %u: %llu bytes, %u-byte blocks\r\n", lunNumber, lun->bdev.size, blockSize);
+	log_printf(LOG_INFO, "LUN %u: %llu bytes, %u-byte blocks\r\n", lunNumber, lun->bdev.size, blockSize);
 	return 0;
 }
 
@@ -442,13 +442,13 @@ static void massScan(void *data) {
 	for (i = 0; i < storage->numLuns; i++) {
 		ret = setupLun(storage, (u8)i);
 		if (ret)
-			log_printf("LUN %u probe failed: %d\r\n", i, ret);
+			log_printf(LOG_ERROR, "LUN %u probe failed: %d\r\n", i, ret);
 		else
 			usable++;
 	}
 
 	storage->commandTimeoutUsecs = USB_MSC_TIMEOUT_US;
-	log_printf("BOT bus %u address %u: %u/%u usable LUN(s)\r\n", storage->interface->device->hc->bus, storage->interface->device->address, usable, storage->numLuns);
+	log_printf(LOG_INFO, "BOT bus %u address %u: %u/%u usable LUN(s)\r\n", storage->interface->device->hc->bus, storage->interface->device->address, usable, storage->numLuns);
 }
 
 static int massProbe(struct usbInterface *interface, const struct usbDeviceId *id) {
@@ -487,7 +487,7 @@ static int massProbe(struct usbInterface *interface, const struct usbDeviceId *i
 		return -ENODEV;
 	}
 
-	log_printf("BOT endpoints: OUT %02x/%u, IN %02x/%u\r\n", storage->bulkOut->address, storage->bulkOut->maxPacketSize, storage->bulkIn->address, storage->bulkIn->maxPacketSize);
+	log_printf(LOG_VERBOSE, "BOT endpoints: OUT %02x/%u, IN %02x/%u\r\n", storage->bulkOut->address, storage->bulkOut->maxPacketSize, storage->bulkIn->address, storage->bulkIn->maxPacketSize);
 
 	ret = USB_ControlTransfer(interface->device,
 		USB_DIR_IN | USB_TYPE_CLASS | USB_RECIP_INTERFACE,
@@ -509,7 +509,7 @@ static int massProbe(struct usbInterface *interface, const struct usbDeviceId *i
 	interface->driverData = storage;
 	storage->scanPending = true;
 	T_QueueEvent(USB_MSC_SCAN_DELAY_US, massScan, storage);
-	log_printf("BOT bus %u address %u: scanning %u LUN(s) in %u ms\r\n",
+	log_printf(LOG_VERBOSE, "BOT bus %u address %u: scanning %u LUN(s) in %u ms\r\n",
 		interface->device->hc->bus, interface->device->address,
 		storage->numLuns, USB_MSC_SCAN_DELAY_US / 1000u
 	);

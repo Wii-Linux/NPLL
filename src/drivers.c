@@ -46,7 +46,7 @@ static void initWorker(void *arg) {
 	driver->init();
 	if (driver->initOwnsMount)
 		FS_Unlock();
-	log_printf("Driver %s now in state: %s\r\n", driver->name, D_StateToStr(driver->state));
+	log_printf(LOG_INFO, "Driver %s now in state: %s\r\n", driver->name, D_StateToStr(driver->state));
 	enabled = IRQ_DisableSave();
 	pendingInit--;
 	TH_Wake(&pendingInit);
@@ -80,7 +80,7 @@ void D_Init(void) {
 				if (!curDriver->initOwnsMount || !(curDriver->mask & D_DriverMask) || curDriver->state != DRIVER_STATE_NOT_READY)
 					continue;
 
-				log_printf("Initializing driver: %s\r\n", curDriver->name);
+				log_printf(LOG_VERBOSE, "Initializing driver: %s\r\n", curDriver->name);
 				curDriver->state = DRIVER_STATE_INITIALIZING;
 				mountInitStarted = false;
 				pendingInit++;
@@ -115,7 +115,7 @@ void D_Init(void) {
 
 			/* make sure it's the right time to try / try again to load it */
 			if (curDriver->type <= (u32)curType) {
-				log_printf("Initializing driver: %s\r\n", curDriver->name);
+				log_printf(LOG_VERBOSE, "Initializing driver: %s\r\n", curDriver->name);
 				if (curDriver->type == DRIVER_TYPE_BLOCK) {
 					/* Hardware waits and B_Register run on independent stacks */
 					curDriver->state = DRIVER_STATE_INITIALIZING;
@@ -124,7 +124,7 @@ void D_Init(void) {
 				}
 				else {
 					curDriver->init();
-					log_printf("Driver %s now in state: %s\r\n", curDriver->name, D_StateToStr(curDriver->state));
+					log_printf(LOG_INFO, "Driver %s now in state: %s\r\n", curDriver->name, D_StateToStr(curDriver->state));
 				}
 			}
 

@@ -181,7 +181,7 @@ static int findNewestSuperblock(struct partition *part, const struct sffsLayout 
 
 		ret = nandReadPage(part, buf, NAND_PAGE_SIZE, offset);
 		if (ret != NAND_PAGE_SIZE) {
-			log_printf("findNewestSuperblock: nandReadPage failed: %zd\r\n", ret);
+			log_printf(LOG_ERROR, "findNewestSuperblock: nandReadPage failed: %zd\r\n", ret);
 			return -EIO;
 		}
 
@@ -330,12 +330,12 @@ static int sffsMount(struct filesystem *fs, struct partition *part) {
 	if (!layout)
 		return -ENODEV;
 
-	log_printf("sffsMount: magic=%.4s off=%u, sb->genNum=%u\r\n", layout->magic, off, sb->genNum);
+	log_printf(LOG_VERBOSE, "sffsMount: magic=%.4s off=%u, sb->genNum=%u\r\n", layout->magic, off, sb->genNum);
 	/* read the rest of it */
 	for (i = 0; i < 128; i++) {
 		ret = nandReadPage(part, ((void *)sb) + (i * NAND_PAGE_SIZE), NAND_PAGE_SIZE, off + i);
 		if (ret != NAND_PAGE_SIZE) {
-			log_printf("sffsMount: nandReadPage failed: %d\r\n", ret);
+			log_printf(LOG_ERROR, "sffsMount: nandReadPage failed: %d\r\n", ret);
 			return -EIO;
 		}
 	}
@@ -455,7 +455,7 @@ static ssize_t sffsRead(struct filesystem *fs, int fd, void *dest, size_t len) {
 		if (file->raw && pageOff == 0 && toCopy == NAND_PAGE_SIZE &&
 		    (((uintptr_t)dest + total) & (MIN_READ_ALIGN - 1)) == 0) {
 			if (nandReadPage(mountedPart, (u8 *)dest + total, NAND_PAGE_SIZE, page) != NAND_PAGE_SIZE) {
-				log_printf("sffsRead: page %u read failed (cluster 0x%04x idx %u)\r\n", page, cluster, clusterIdx);
+				log_printf(LOG_ERROR, "sffsRead: page %u read failed (cluster 0x%04x idx %u)\r\n", page, cluster, clusterIdx);
 				return total > 0 ? (ssize_t)total : -EIO;
 			}
 			total += toCopy;
@@ -464,7 +464,7 @@ static ssize_t sffsRead(struct filesystem *fs, int fd, void *dest, size_t len) {
 		}
 
 		if (nandReadPage(mountedPart, encBuf, NAND_PAGE_SIZE, page) != NAND_PAGE_SIZE) {
-			log_printf("sffsRead: page %u read failed (cluster 0x%04x idx %u)\r\n", page, cluster, clusterIdx);
+			log_printf(LOG_ERROR, "sffsRead: page %u read failed (cluster 0x%04x idx %u)\r\n", page, cluster, clusterIdx);
 			return total > 0 ? (ssize_t)total : -EIO;
 		}
 
@@ -481,7 +481,7 @@ static ssize_t sffsRead(struct filesystem *fs, int fd, void *dest, size_t len) {
 				ret = H_AESDecrypt(encBuf, decBuf, NULL, NULL, NAND_PAGE_SIZE);
 			else {
 				if (nandReadPage(mountedPart, decBuf, NAND_PAGE_SIZE, page - 1) != NAND_PAGE_SIZE) {
-					log_printf("sffsRead: IV page %u read failed\r\n", page - 1);
+					log_printf(LOG_ERROR, "sffsRead: IV page %u read failed\r\n", page - 1);
 					return total > 0 ? (ssize_t)total : -EIO;
 				}
 				memcpy(iv, decBuf + NAND_PAGE_SIZE - sizeof(iv), sizeof(iv));
@@ -586,7 +586,7 @@ ssize_t SFFS_SnapshotRead(const struct sffsSnapshot *snap, void *dst, u64 off, s
 		cluster = snap->clusters[clusterIdx];
 		page = (cluster - snap->firstDataCluster) * SFFS_PAGES_PER_CLUSTER + pageNum;
 		if (nandReadPage(snap->part, buf, NAND_PAGE_SIZE, page) != NAND_PAGE_SIZE) {
-			log_printf("SFFS_SnapshotRead: page %u read failed\r\n", page);
+			log_printf(LOG_ERROR, "SFFS_SnapshotRead: page %u read failed\r\n", page);
 			return total > 0 ? (ssize_t)total : -EIO;
 		}
 		memcpy(out + total, buf + pageOff, toCopy);

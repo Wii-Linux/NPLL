@@ -59,34 +59,34 @@ int DOL_LoadFile(int fd) {
 
 	ret = FS_Seek(fd, 0);
 	if (ret != 0) {
-		log_printf("FS_Seek for dol hdr returned: %d\r\n", (int)ret);
+		log_printf(LOG_ERROR, "FS_Seek for dol hdr returned: %d\r\n", (int)ret);
 		ret = DOL_ERR_FS_ERROR;
 		goto fail;
 	}
 
 	ret = FS_Read(fd, &hdr, sizeof(hdr));
 	if (ret != (ssize_t)sizeof(hdr)) {
-		log_printf("FS_Read for dol hdr returned: %d\r\n", (int)ret);
+		log_printf(LOG_ERROR, "FS_Read for dol hdr returned: %d\r\n", (int)ret);
 		ret = DOL_ERR_FS_ERROR;
 		goto fail;
 	}
 
 	fileSz = FS_GetSize(fd);
 	if (fileSz <= (int)sizeof(hdr)) {
-		log_printf("DOL too short: %d\r\n", fileSz);
+		log_printf(LOG_ERROR, "DOL too short: %d\r\n", fileSz);
 		ret = DOL_ERR_INVALID_EXEC;
 		goto fail;
 	}
 
 	entry = hdr.entry;
 	if (!dolAddrRangeOk(entry, 4)) {
-		log_printf("DOL entry 0x%08x is not in a valid memory range\r\n", entry);
+		log_printf(LOG_ERROR, "DOL entry 0x%08x is not in a valid memory range\r\n", entry);
 		ret = DOL_ERR_INVALID_EXEC;
 		goto fail;
 	}
 
 	if (hdr.bssSize && !dolAddrRangeOk(hdr.bssAddr, hdr.bssSize)) {
-		log_printf("DOL bss range 0x%08x+0x%x is not valid\r\n", hdr.bssAddr, hdr.bssSize);
+		log_printf(LOG_ERROR, "DOL bss range 0x%08x+0x%x is not valid\r\n", hdr.bssAddr, hdr.bssSize);
 		ret = DOL_ERR_INVALID_EXEC;
 		goto fail;
 	}
@@ -99,13 +99,13 @@ int DOL_LoadFile(int fd) {
 		if (!size)
 			continue;
 		if (off < sizeof(hdr) || off >= (u32)fileSz || (off + size) > (u32)fileSz) {
-			log_printf("DOL section %u offset/size (0x%x+0x%x) out of file (size %d)\r\n",
+			log_printf(LOG_ERROR, "DOL section %u offset/size (0x%x+0x%x) out of file (size %d)\r\n",
 				i, off, size, fileSz);
 			ret = DOL_ERR_INVALID_EXEC;
 			goto fail;
 		}
 		if (!dolAddrRangeOk(hdr.sectAddr[i], size)) {
-			log_printf("DOL section %u addr 0x%08x size 0x%x out of range\r\n",
+			log_printf(LOG_ERROR, "DOL section %u addr 0x%08x size 0x%x out of range\r\n",
 				i, hdr.sectAddr[i], size);
 			ret = DOL_ERR_INVALID_EXEC;
 			goto fail;
@@ -121,19 +121,19 @@ int DOL_LoadFile(int fd) {
 		off = hdr.sectOff[i];
 		addr = physToCached(hdr.sectAddr[i]);
 
-		log_printf("Loading section %u from offset %u to addr %08x, size %u\r\n",
+		log_printf(LOG_VERBOSE, "Loading section %u from offset %u to addr %08x, size %u\r\n",
 			i, off, (u32)addr, size);
 
 		ret = FS_Seek(fd, (ssize_t)off);
 		if (ret != (ssize_t)off) {
-			log_printf("FS_Seek for section %u returned: %d\r\n", i, (int)ret);
+			log_printf(LOG_ERROR, "FS_Seek for section %u returned: %d\r\n", i, (int)ret);
 			ret = DOL_ERR_FS_ERROR;
 			goto fail;
 		}
 
 		ret = FS_Read(fd, addr, size);
 		if (ret != (ssize_t)size) {
-			log_printf("FS_Read for section %u returned: %d\r\n", i, (int)ret);
+			log_printf(LOG_ERROR, "FS_Read for section %u returned: %d\r\n", i, (int)ret);
 			ret = DOL_ERR_FS_ERROR;
 			goto fail;
 		}

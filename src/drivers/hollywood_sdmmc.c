@@ -95,7 +95,7 @@ static ssize_t sdmmcRead(struct blockDevice *bdev, void *dest, size_t len, u64 o
 	size_t ret, startBlock, nblocks;
 
 	if (!bdevToMMC(bdev)) {
-		log_puts("sdmmcRead: bogus bdev");
+		log_puts(LOG_ERROR, "sdmmcRead: bogus bdev");
 		return -1;
 	}
 
@@ -143,7 +143,7 @@ static void sdmmcRegisterBlock(struct blockDevice *bdev, const char *name) {
 
 	capacity = mmc_card_capacity(bdevToMMC(bdev));
 	if (capacity <= 0) {
-		log_puts("failed to get card capacity");
+		log_puts(LOG_ERROR, "failed to get card capacity");
 		return;
 	}
 
@@ -163,7 +163,7 @@ static void sdmmcRegisterBlock(struct blockDevice *bdev, const char *name) {
 	    (bdev == &sdmmcBdev[0] &&
 	     !(sdio_get_present_state(&sdioDev[0]) & SDHC_PRES_STATE_WPSPL))) {
 		bdev->flags |= BLOCK_FLAG_READ_ONLY;
-		log_printf("WARNING: %s is read-only\r\n", name);
+		log_printf(LOG_WARNING, "%s is read-only\r\n", name);
 	}
 
 
@@ -175,18 +175,18 @@ static void sdmmcCardInserted(void) {
 
 	ret = mmc_init(&sdioDev[0], &mmcDev[0]);
 	if (ret) {
-		log_printf("mmc_init failed with %d\r\n", ret);
+		log_printf(LOG_ERROR, "mmc_init failed with %d\r\n", ret);
 		return;
 	}
 
-	log_puts("card init success in CB");
+	log_puts(LOG_INFO, "card init success in CB");
 	sdmmcDrv.state = DRIVER_STATE_READY;
 	sdmmcRegisterBlock(&sdmmcBdev[0], bdevNames[0]);
 	sdmmcRegistered[0] = true;
 }
 
 static void sdmmcCardRemoved(void) {
-	log_puts("card removed!");
+	log_puts(LOG_INFO, "card removed!");
 
 	sdmmcRegistered[0] = false;
 	B_Unregister(&sdmmcBdev[0]);
@@ -196,7 +196,7 @@ static void sdmmcCardRemoved(void) {
 	memset(&sdmmcBdev[0], 0, sizeof(sdmmcBdev[0]));
 
 	if (sdio_reset(&sdioDev[0]))
-		log_puts("sdmmcCB: host reset after removal failed");
+		log_puts(LOG_ERROR, "sdmmcCB: host reset after removal failed");
 }
 
 /*
@@ -255,7 +255,7 @@ static void sdmmcInitHost(void *arg) {
 	/* initialize the controller */
 	ret = sdhc_init(addr, &sdmmcIRQTable[i], 1, &sdioDev[i]);
 	if (ret) {
-		log_printf("sdhc_init (SDHCI%d) failed with %d\r\n", i, ret);
+		log_printf(LOG_ERROR, "sdhc_init (SDHCI%d) failed with %d\r\n", i, ret);
 		goto done;
 	}
 	// log_printf("sdhc_init (SDHCI%d) success\r\n", i);
@@ -266,14 +266,14 @@ static void sdmmcInitHost(void *arg) {
 	IRQ_Unmask((enum irqDev)sdmmcIRQTable[i]);
 	ret = sdio_reset(&sdioDev[i]);
 	if (ret) {
-		log_printf("sdio_reset (SDHCI%d) failed with %d\r\n", i, ret);
+		log_printf(LOG_ERROR, "sdio_reset (SDHCI%d) failed with %d\r\n", i, ret);
 		goto done;
 	}
 
 	/* initialize an attached MMC/SD Card */
 	pstate = sdio_get_present_state(&sdioDev[i]);
 	if (!(pstate & SDHC_PRES_STATE_CINST)) {
-		log_printf("no card inserted (SDHCI%d)\r\n", i);
+		log_printf(LOG_WARNING, "no card inserted (SDHCI%d)\r\n", i);
 		goto done;
 	}
 
@@ -282,10 +282,10 @@ static void sdmmcInitHost(void *arg) {
 
 	ret = mmc_init(&sdioDev[i], &mmcDev[sdhcToBdevIdx[i]]);
 	if (ret) {
-		log_printf("mmc_init failed (SDHCI%d) with %d\r\n", i, ret);
+		log_printf(LOG_ERROR, "mmc_init failed (SDHCI%d) with %d\r\n", i, ret);
 		goto done;
 	}
-	log_printf("mmc_init (SDHCI%d) success\r\n", i);
+	log_printf(LOG_INFO, "mmc_init (SDHCI%d) success\r\n", i);
 
 	sdmmcRegisterBlock(&sdmmcBdev[sdhcToBdevIdx[i]], bdevNames[sdhcToBdevIdx[i]]);
 	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U && i == 2) {

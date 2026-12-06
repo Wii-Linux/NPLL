@@ -42,20 +42,20 @@ int ISFS_Init(void) {
 
 	/* found it, patch it */
 	if (matched) {
-		log_printf("found ISFS permissions check @ 0x%08x, patching\n", (u32)(uintptr_t)cur);
+		log_printf(LOG_VERBOSE, "found ISFS permissions check @ 0x%08x, patching\n", (u32)(uintptr_t)cur);
 		memcpy(cur, replace, sizeof(replace));
 		dcache_flush(cur, sizeof(replace));
 	}
 	else
-		log_puts("failed to patch ISFS permissions check, operations will probably fail");
+		log_puts(LOG_ERROR, "failed to patch ISFS permissions check, operations will probably fail");
 
 	fsFd = IOS_Open("/dev/fs", IOS_MODE_NONE);
 	if (fsFd < 0) {
-		log_printf("/dev/fs open failed: %d\r\n", fsFd);
+		log_printf(LOG_ERROR, "/dev/fs open failed: %d\r\n", fsFd);
 		return fsFd;
 	}
 
-	log_printf("/dev/fs fd: %d\r\n", fsFd);
+	log_printf(LOG_VERBOSE, "/dev/fs fd: %d\r\n", fsFd);
 	return 0;
 }
 

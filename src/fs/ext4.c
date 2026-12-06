@@ -181,17 +181,17 @@ static void ext4Unmount(struct filesystem *fs) {
 	if (journalStarted) {
 		ret = ext4_journal_stop();
 		if (ret != EOK)
-			log_printf("ext4_journal_stop failed: %d\r\n", ret);
+			log_printf(LOG_ERROR, "ext4_journal_stop failed: %d\r\n", ret);
 		journalStarted = false;
 	}
 	#endif
 
 	ret = ext4_umount();
 	if (ret != EOK)
-		log_printf("ext4_umount failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "ext4_umount failed: %d\r\n", ret);
 	ret = ext4_device_unregister(EXT4_DEVICE_NAME);
 	if (ret != EOK)
-		log_printf("ext4_device_unregister failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "ext4_device_unregister failed: %d\r\n", ret);
 
 	memset(openFiles, 0, sizeof(openFiles));
 	memset(&blockDev, 0, sizeof(blockDev));
@@ -251,7 +251,7 @@ static void ext4Close(struct filesystem *fs, int fd) {
 	VALIDATE_FD();
 	ret = ext4_fclose(&openFiles[fd]);
 	if (ret != EOK)
-		log_printf("ext4_fclose failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "ext4_fclose failed: %d\r\n", ret);
 	memset(&openFiles[fd], 0, sizeof(openFiles[fd]));
 }
 

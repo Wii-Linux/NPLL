@@ -276,7 +276,7 @@ static enum si_comerr_res siHandleCOMERR(uint ch) {
 		 * so don't log the condition unless we have some other error.
 		 */
 		if ((sr & SI_SR_COLL(ch)) || (sr & SI_SR_OVRUN(ch)) || (sr & SI_SR_UNRUN(ch))) {
-			log_printf("transfer error: [%c] No Response; [%c] Collision; [%c] OverRun; [%c] UnderRun\r\n",
+			log_printf(LOG_ERROR, "transfer error: [%c] No Response; [%c] Collision; [%c] OverRun; [%c] UnderRun\r\n",
 				(sr & SI_SR_NOREP(ch)) ? 'x' : ' ',
 				(sr & SI_SR_COLL(ch)) ? 'x' : ' ',
 				(sr & SI_SR_OVRUN(ch)) ? 'x' : ' ',
@@ -401,7 +401,7 @@ static void checkConnected(void) {
 			startTB = mftb();
 			while (!siWait(startTB)) {
 				if (T_HasElapsed(startTB, 100 * 1000)) {
-					log_puts("SI transfer is taking way too long, giving up");
+					log_puts(LOG_ERROR, "SI transfer is taking way too long, giving up");
 					/*
 					 * SI input will die until the next connection check, since we
 					 * killed SIPOLL, but we can't really do much better since we
@@ -485,7 +485,7 @@ static void checkConnected(void) {
 				break;
 			}
 			default: {
-				log_printf("Unknown device ID 0x%04x on Port %d\r\n", id, i + 1);
+				log_printf(LOG_WARNING, "Unknown device ID 0x%04x on Port %d\r\n", id, i + 1);
 				type = SI_DEVICE_TYPE_NONE;
 			}
 			}
@@ -493,12 +493,12 @@ static void checkConnected(void) {
 		gotType:
 			/* did we get a device connection / disconnection?  if so, we're done with this port */
 			if (devices[i].type != SI_DEVICE_TYPE_NONE && type == SI_DEVICE_TYPE_NONE) {
-				log_printf("Device disconnected from Port %d\r\n", i + 1);
+				log_printf(LOG_INFO, "Device disconnected from Port %d\r\n", i + 1);
 				goto out;
 			}
 			else if (devices[i].type == SI_DEVICE_TYPE_NONE && type != SI_DEVICE_TYPE_NONE) {
-				log_printf("Device connected to Port %d: %s\r\n", i + 1, siTypeToStr(type));
-				log_printf("Controller Status: 0x%02x\r\n", status);
+				log_printf(LOG_INFO, "Device connected to Port %d: %s\r\n", i + 1, siTypeToStr(type));
+				log_printf(LOG_VERBOSE, "Controller Status: 0x%02x\r\n", status);
 				goto out;
 			}
 
@@ -741,7 +741,7 @@ static void probeN64Pad(uint chan) {
 	startTB = mftb();
 	while (!siWait(startTB)) {
 		if (T_HasElapsed(startTB, 100 * 1000)) {
-			log_puts("SI transfer is taking way too long, giving up");
+			log_puts(LOG_ERROR, "SI transfer is taking way too long, giving up");
 			/* probably also breaks input until next check */
 			return;
 		}

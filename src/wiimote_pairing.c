@@ -97,9 +97,9 @@ int WM_LoadPairingsFromSFFS(void) {
 	free(buffer);
 
 	if (ret >= 0)
-		log_printf("cached %d Wii Remote pairing(s) from SFFS\r\n", ret);
+		log_printf(LOG_INFO, "cached %d Wii Remote pairing(s) from SFFS\r\n", ret);
 	else
-		log_printf("could not cache Wii Remote pairings: %d\r\n", ret);
+		log_printf(LOG_WARNING, "could not cache Wii Remote pairings: %d\r\n", ret);
 
 	return ret;
 }

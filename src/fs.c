@@ -72,14 +72,14 @@ int FS_Mount(struct filesystem *fs, struct partition *part) {
 
 	ret = fs->mount(fs, part);
 	if (ret) {
-		log_printf("failed to mount %s: %d\r\n", fs->name, ret);
+		log_printf(LOG_ERROR, "failed to mount %s: %d\r\n", fs->name, ret);
 		return ret;
 	}
 
 	FS_Mounted = fs;
 	FS_MountedPartition = part;
 	part->fsName = fs->name;
-	log_printf("mounted %s on partition %d of %s\r\n",
+	log_printf(LOG_INFO, "mounted %s on partition %d of %s\r\n",
 		   fs->name, part->index, part->bdev->name);
 	return 0;
 }
@@ -93,7 +93,7 @@ void FS_Unmount(void) {
 	if (FS_Mounted->unmount)
 		FS_Mounted->unmount(FS_Mounted);
 
-	log_printf("unmounted %s\r\n", FS_Mounted->name);
+	log_printf(LOG_INFO, "unmounted %s\r\n", FS_Mounted->name);
 	FS_Mounted = NULL;
 	FS_MountedPartition = NULL;
 }
@@ -164,15 +164,15 @@ struct filesystem *FS_Probe(struct partition *part) {
 		if (!(filesystems[i]->flagMask & part->bdev->flags))
 			continue;
 
-		log_printf("FS_Probe loop %d (%s)\r\n", i, filesystems[i]->name);
+		log_printf(LOG_VERBOSE, "FS_Probe loop %d (%s)\r\n", i, filesystems[i]->name);
 
 		if (filesystems[i]->probe(filesystems[i], part)) {
-			log_puts("Success");
+			log_puts(LOG_VERBOSE, "Success");
 			part->fsName = filesystems[i]->name;
 			return filesystems[i];
 		}
 		else
-			log_puts("Failed");
+			log_puts(LOG_VERBOSE, "Failed");
 	}
 
 	return NULL;

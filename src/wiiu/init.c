@@ -63,13 +63,13 @@ static void powerOffWiFi(void) {
 
 	ret = H_WiiUSMCReadRegister(SMC_REG_DEVICE_ENABLE, &value);
 	if (ret) {
-		log_printf("WiFi shutdown: SMC read failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "WiFi shutdown: SMC read failed: %d\r\n", ret);
 		goto disableMode;
 	}
 	mdelay(100);
 	ret = H_WiiUSMCWriteRegister(SMC_REG_DEVICE_ENABLE, (u8)(value & ~SMC_DEVICE_WIFI24));
 	if (ret) {
-		log_printf("WiFi shutdown: SMC write failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "WiFi shutdown: SMC write failed: %d\r\n", ret);
 		goto disableMode;
 	}
 	mdelay(100);

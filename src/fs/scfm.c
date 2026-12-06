@@ -150,7 +150,7 @@ int S_SCFMLoadFile(const char *path) {
 	}
 	got = FS_Read(fd, metadata, SCFM_METADATA_SIZE);
 	if (got != (ssize_t)SCFM_METADATA_SIZE) {
-		log_printf("metadata read failed: %d/%u\r\n", (int)got, SCFM_METADATA_SIZE);
+		log_printf(LOG_ERROR, "metadata read failed: %d/%u\r\n", (int)got, SCFM_METADATA_SIZE);
 		free(metadata);
 		FS_Close(fd);
 		return -EIO;
@@ -162,14 +162,14 @@ int S_SCFMLoadFile(const char *path) {
 	slotSize = npll_be32_to_cpu(h->slotSize);
 	if (metadataSize != SCFM_METADATA_SIZE || slotSize != SCFM_REGION_SIZE ||
 		slotCount == 0 || slotCount > SCFM_SLOT_INDEX_MASK + 1) {
-		log_printf("bad header: meta=%08x slots=%u slotSize=%08x\r\n",
+		log_printf(LOG_ERROR, "bad header: meta=%08x slots=%u slotSize=%08x\r\n",
 			metadataSize, slotCount, slotSize);
 		free(metadata);
 		FS_Close(fd);
 		return -EINVAL;
 	}
 	if ((u64)size < (u64)metadataSize + (u64)slotCount * slotSize) {
-		log_printf("image too small\r\n");
+		log_printf(LOG_ERROR, "image too small\r\n");
 		free(metadata);
 		FS_Close(fd);
 		return -EINVAL;
@@ -182,7 +182,7 @@ int S_SCFMLoadFile(const char *path) {
 	ret = SFFS_Snapshot(fd, &snap);
 	FS_Close(fd);
 	if (ret) {
-		log_printf("snapshot failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "snapshot failed: %d\r\n", ret);
 		free(metadata);
 		return ret;
 	}
@@ -194,7 +194,7 @@ int S_SCFMLoadFile(const char *path) {
 	scfm.slotSize = slotSize;
 	scfm.snap = snap;
 	scfm.active = true;
-	log_printf("active (lazy): %u slots x 0x%x bytes\r\n", slotCount, slotSize);
+	log_printf(LOG_VERBOSE, "active (lazy): %u slots x 0x%x bytes\r\n", slotCount, slotSize);
 	return 0;
 }
 

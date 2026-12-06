@@ -221,22 +221,22 @@ static int wfsReadBlock(const struct wfsArea *area, u32 areaBlock, u8 blockLog2,
 	ssize_t ret;
 
 	if (!state.buf) {
-		log_puts("wfsReadBlock: !state.buf");
+		log_puts(LOG_ERROR, "wfsReadBlock: !state.buf");
 		return -EINVAL;
 	}
 
 	if (blockLog2 < WFS_PHYSICAL_LOG2 || blockLog2 > 19) {
-		log_printf("wfsReadBlock: blockLog2 (%u) invalid\r\n", blockLog2);
+		log_printf(LOG_ERROR, "wfsReadBlock: blockLog2 (%u) invalid\r\n", blockLog2);
 		return -EINVAL;
 	}
 
 	capacity = 1u << blockLog2;
 	if (!len || len > capacity || (len & 511) || capacity > WFS_MAX_BLOCK_SIZE) {
-		log_printf("wfsReadBlock: len (%u) and capacity (%u) invalid\r\n", len, capacity);
+		log_printf(LOG_ERROR, "wfsReadBlock: len (%u) and capacity (%u) invalid\r\n", len, capacity);
 		return -ERANGE;
 	}
 	if (!wfsAreaBlockValid(area, areaBlock, 1u << (blockLog2 - area->blockLog2))) {
-		log_printf("wfsReadBlock: !wfsAreaBlockValid()\r\n");
+		log_printf(LOG_ERROR, "wfsReadBlock: !wfsAreaBlockValid()\r\n");
 		return -ERANGE;
 	}
 
@@ -249,7 +249,7 @@ static int wfsReadBlock(const struct wfsArea *area, u32 areaBlock, u8 blockLog2,
 	ret = S_SCFMReadMLC(state.part->bdev, state.buf,
 		state.part->offset + (u64)physical * WFS_PHYSICAL_SIZE, len);
 	if (ret != (ssize_t)len) {
-		log_printf("wfsReadBlock: read failed: %d\r\n", (int)ret);
+		log_printf(LOG_ERROR, "wfsReadBlock: read failed: %d\r\n", (int)ret);
 		return -EIO;
 	}
 
@@ -266,7 +266,7 @@ static int wfsReadBlock(const struct wfsArea *area, u32 areaBlock, u8 blockLog2,
 		iv[3] = state.part->bdev->blockSize;
 		ret = H_AESDecrypt(state.buf, state.buf, iv, state.key, len);
 		if (ret) {
-			log_printf("wfsReadBlock: H_AESDecrypt failed: %zd\r\n", ret);
+			log_printf(LOG_ERROR, "wfsReadBlock: H_AESDecrypt failed: %zd\r\n", ret);
 			return -EIO;
 		}
 	}
@@ -274,12 +274,12 @@ static int wfsReadBlock(const struct wfsArea *area, u32 areaBlock, u8 blockLog2,
 	if (metadata) {
 		struct wfsMetadataHeader *header = (struct wfsMetadataHeader *)state.buf;
 		if (!wfsCheckHash(state.buf, len, header->hash, header->hash)) {
-			log_puts("wfsReadBlock: wfsCheckHash failed on metadata");
+			log_puts(LOG_ERROR, "wfsReadBlock: wfsCheckHash failed on metadata");
 			return -EIO;
 		}
 	}
 	else if (expectedHash && !wfsCheckHash(state.buf, len, NULL, expectedHash)) {
-		log_puts("wfsReadBlock: wfsCheckHash failed on data");
+		log_puts(LOG_ERROR, "wfsReadBlock: wfsCheckHash failed on data");
 		return -EIO;
 	}
 
@@ -303,8 +303,8 @@ static bool wfsValidateRoot(u8 blockLog2, bool encrypted) {
 
 	ret = wfsLoadRoot(encrypted, blockLog2);
 	if (ret) {
-		log_printf("wfsValidateRoot: wfsLoadRoot failed (%d)\r\n", ret);
-		log_printf("WFS root: version=%08x type=%04x hash=%02x%02x...\r\n",
+		log_printf(LOG_ERROR, "wfsValidateRoot: wfsLoadRoot failed (%d)\r\n", ret);
+		log_printf(LOG_VERBOSE, "WFS root: version=%08x type=%04x hash=%02x%02x...\r\n",
 			((struct wfsDeviceHeader *)(state.buf + 0x18))->version,
 			((struct wfsDeviceHeader *)(state.buf + 0x18))->deviceType,
 			state.buf[4], state.buf[5]);
@@ -313,7 +313,7 @@ static bool wfsValidateRoot(u8 blockLog2, bool encrypted) {
 	device = (struct wfsDeviceHeader *)(state.buf + sizeof(struct wfsMetadataHeader));
 	area = (struct wfsAreaHeader *)((u8 *)device + sizeof(*device));
 	if (device->version != WFS_VERSION) {
-		log_printf("wfsValidateRoot: unsupported version: 0x%08x\r\n", device->version);
+		log_printf(LOG_ERROR, "wfsValidateRoot: unsupported version: 0x%08x\r\n", device->version);
 		return false;
 	}
 	/*
@@ -322,13 +322,13 @@ static bool wfsValidateRoot(u8 blockLog2, bool encrypted) {
 	 * valid WFS image decrypted with the right key. Just note unexpected ones.
 	 */
 	if (device->deviceType != WFS_DEVICE_MLC && device->deviceType != WFS_DEVICE_USB)
-		log_printf("wfsValidateRoot: unrecognized type 0x%04x (continuing)\r\n", device->deviceType);
+		log_printf(LOG_WARNING, "wfsValidateRoot: unrecognized type 0x%04x (continuing)\r\n", device->deviceType);
 	if (area->blockSizeLog2 != WFS_PHYSICAL_LOG2 && area->blockSizeLog2 != WFS_LOGICAL_LOG2) {
-		log_printf("wfsValidateRoot: unsupported blockSizeLog2: 0x%04x\r\n", area->blockSizeLog2);
+		log_printf(LOG_ERROR, "wfsValidateRoot: unsupported blockSizeLog2: 0x%04x\r\n", area->blockSizeLog2);
 		return false;
 	}
 	if (area->blocksCount == 0) {
-		log_puts("wfsValidateRoot: blocksCount is 0");
+		log_puts(LOG_ERROR, "wfsValidateRoot: blocksCount is 0");
 		return false;
 	}
 
@@ -784,7 +784,7 @@ static u32 wfsMLCDeviceSectors(u32 emmcSectors) {
 		return 0x03a20000;
 	/* TODO: 8 GB Wii U (eMMC SEC_COUNT and WFS device size not yet known). */
 	default:
-		log_printf("wfs: unknown eMMC size %08x; WFS IV may be wrong\r\n", emmcSectors);
+		log_printf(LOG_WARNING, "unknown eMMC size %08x; WFS IV may be wrong\r\n", emmcSectors);
 		return emmcSectors;
 	}
 }
@@ -809,10 +809,10 @@ static bool wfsProbe(struct filesystem *fs, struct partition *part) {
 	memcpy(state.key, H_OTPContents.wiiu.bank3.mlcNANDKey, sizeof(state.key));
 	/* MLC is encrypted; USB has an explicit future key path and is not mounted now. */
 	if (!wfsValidateRoot(WFS_PHYSICAL_LOG2, true)) {
-		log_puts("encrypted physical root probe failed");
+		log_puts(LOG_ERROR, "encrypted physical root probe failed");
 		if (wfsValidateRoot(WFS_LOGICAL_LOG2, true))
 			goto found;
-		log_puts("encrypted logical root probe failed");
+		log_puts(LOG_ERROR, "encrypted logical root probe failed");
 		free(state.buf);
 		memset(&state, 0, sizeof(state));
 		return false;

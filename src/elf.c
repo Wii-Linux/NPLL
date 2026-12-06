@@ -73,12 +73,12 @@ static void ELF_InstallLinuxData(u32 entry, const void *initrd, u32 initrdSize, 
 			dcache_flush(argv, sizeof(*argv));
 			dcache_flush((void *)cmdline, len);
 		} else
-			log_puts("dkp_cmdline requested but executable has no argv magic");
+			log_puts(LOG_WARNING, "dkp_cmdline requested but executable has no argv magic");
 	}
 
 	if (flags & ELF_LINUX_CMDLINE_LNXLDR) {
 		if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U) {
-			log_puts("linux_loader_cmdline requested outside Wii U");
+			log_puts(LOG_WARNING, "linux_loader_cmdline requested outside Wii U");
 			return;
 		}
 
@@ -113,7 +113,7 @@ static void ELF_InstallLinuxData(u32 entry, const void *initrd, u32 initrdSize, 
 			loader->magic = WIIU_LOADER_MAGIC;
 			sync();
 		} else
-			log_puts("linux_loader_cmdline requested but loader ABI is unknown");
+			log_puts(LOG_WARNING, "linux_loader_cmdline requested but loader ABI is unknown");
 
 		setbat(6, SETBAT_TYPE_DATA, oldBatu, oldBatl);
 	}
@@ -123,26 +123,26 @@ int ELF_CheckValid(const void *data) {
 	const Elf32_Ehdr *ehdr = (const Elf32_Ehdr *)data;
 
 	if (memcmp(data, ELFMAG, SELFMAG)) {
-		log_puts("Invalid magic");
+		log_puts(LOG_ERROR, "Invalid magic");
 		return ELF_ERR_WRONG_MAGIC;
 	}
 
 	/* check that it's for 32-bit BE PPC, and a standard executable */
 	if (ehdr->e_ident[EI_CLASS] != ELFCLASS32) {
-		log_puts("not 32-bit");
+		log_puts(LOG_ERROR, "not 32-bit");
 		return ELF_ERR_INVALID_EXEC;
 	}
 
 	if (ehdr->e_ident[EI_DATA] != ELFDATA2MSB) {
-		log_puts("not big-endian");
+		log_puts(LOG_ERROR, "not big-endian");
 		return ELF_ERR_INVALID_EXEC;
 	}
 	if (ehdr->e_type != ET_EXEC) {
-		log_puts("not a standard executable");
+		log_puts(LOG_ERROR, "not a standard executable");
 		return ELF_ERR_INVALID_EXEC;
 	}
 	if (ehdr->e_machine != EM_PPC) {
-		log_puts("not for PowerPC");
+		log_puts(LOG_ERROR, "not for PowerPC");
 		return ELF_ERR_INVALID_EXEC;
 	}
 
@@ -156,7 +156,7 @@ static bool ELF_LoadPhdr(const Elf32_Phdr *phdr, bool linuxDirect, void **dest, 
 
 	/* sanity check */
 	if (phdr->p_type != PT_LOAD) {
-		log_printf("Skipping segment: type %d != %d (PT_LOAD)\r\n", phdr->p_type, PT_LOAD);
+		log_printf(LOG_VERBOSE, "Skipping segment: type %d != %d (PT_LOAD)\r\n", phdr->p_type, PT_LOAD);
 		*bail = 0;
 		return false;
 	}
@@ -171,14 +171,14 @@ static bool ELF_LoadPhdr(const Elf32_Phdr *phdr, bool linuxDirect, void **dest, 
 	if (!linuxDirect && !addr)
 		addr = (void *)(uintptr_t)phdr->p_vaddr;
 	if (!linuxDirect && !addr) {
-		log_puts("Skipping segment: no address");
+		log_puts(LOG_VERBOSE, "Skipping segment: no address");
 		*bail = 0;
 		return false;
 	}
 
 	/* verify there's anything to copy */
 	if (!phdr->p_filesz || !phdr->p_memsz) {
-		log_puts("Skipping segment: no data to copy");
+		log_puts(LOG_VERBOSE, "Skipping segment: no data to copy");
 		*bail = 0;
 		return false;
 	}
@@ -195,7 +195,7 @@ static bool ELF_LoadPhdr(const Elf32_Phdr *phdr, bool linuxDirect, void **dest, 
 
 	/* Check the complete in-memory segment, including its zero-filled tail. */
 	if (end < start || !phdr->p_memsz || !addrIsValidCached(addr) || !addrIsValidCached((void *)(end - 1))) {
-		log_printf("address 0x%08x w/ size %u is not valid on this platform\r\n", (u32)(uintptr_t)addr, phdr->p_memsz);
+		log_printf(LOG_ERROR, "address 0x%08x w/ size %u is not valid on this platform\r\n", (u32)(uintptr_t)addr, phdr->p_memsz);
 		*bail = ELF_ERR_INVALID_EXEC;
 		return false;
 	}
@@ -248,7 +248,7 @@ int ELF_LoadMem(const void *data) {
 
 		/* copy it into memory */
 		memcpy(addr, (void *)((uintptr_t)data + off), size);
-		log_printf("Loading segment %d from offset %u to addr %08x, size %u\r\n", i, phdr->p_offset, (u32)(uintptr_t)addr, size);
+		log_printf(LOG_VERBOSE, "Loading segment %d from offset %u to addr %08x, size %u\r\n", i, phdr->p_offset, (u32)(uintptr_t)addr, size);
 
 		/* Executable data must be visible to an already-enabled I-cache. */
 		if (phdr->p_flags & PF_X)
@@ -282,17 +282,17 @@ static int wiiuDtbPlacement(const void *dtb, u32 linuxLoadEnd, u32 *dtbPhysOut, 
 	u32 dtbSize = (u32)fdt_totalsize(dtb), dtbPhys, dtbEnd;
 
 	if (linuxLoadEnd > 0xffffffffu - (LINUX_DTB_ALIGN - 1u)) {
-		log_puts("Linux load end cannot be aligned for DTB placement");
+		log_puts(LOG_ERROR, "Linux load end cannot be aligned for DTB placement");
 		return ELF_ERR_INVALID_EXEC;
 	}
 	dtbPhys = (linuxLoadEnd + LINUX_DTB_ALIGN - 1u) & ~(LINUX_DTB_ALIGN - 1u);
 	if (!dtbSize || dtbPhys > 0xffffffffu - dtbSize) {
-		log_puts("Linux DTB placement overflows");
+		log_puts(LOG_ERROR, "Linux DTB placement overflows");
 		return ELF_ERR_INVALID_EXEC;
 	}
 	dtbEnd = dtbPhys + dtbSize;
 	if (dtbEnd > WIIU_LINUX_DTB_LIMIT) {
-		log_printf("Linux image/DTB ends at %08x, cannot preserve hash window at %08x\r\n", dtbEnd, WIIU_LINUX_DTB_LIMIT);
+		log_printf(LOG_ERROR, "Linux image/DTB ends at %08x, cannot preserve hash window at %08x\r\n", dtbEnd, WIIU_LINUX_DTB_LIMIT);
 		return ELF_ERR_INVALID_EXEC;
 	}
 
@@ -318,13 +318,13 @@ static int _elfLoadFile(int fd, const void *dtb, const void *initrd, u32 initrdS
 	/* read in the ehdr */
 	res = FS_Seek(fd, 0);
 	if (res != 0) {
-		log_printf("FS_Seek for ehdr returned: %zd\r\n", res);
+		log_printf(LOG_ERROR, "FS_Seek for ehdr returned: %zd\r\n", res);
 		ret = ELF_ERR_FS_ERROR;
 		goto fail;
 	}
 	res = FS_Read(fd, &ehdr, sizeof(ehdr));
 	if (res != sizeof(ehdr)) {
-		log_printf("FS_Read for ehdr returned: %zd\r\n", res);
+		log_printf(LOG_ERROR, "FS_Read for ehdr returned: %zd\r\n", res);
 		ret = ELF_ERR_FS_ERROR;
 		goto fail;
 	}
@@ -355,7 +355,7 @@ static int _elfLoadFile(int fd, const void *dtb, const void *initrd, u32 initrdS
 			if (!load)
 				continue;
 			if (L_RangeReserved(dtb, phdr.p_paddr, phdr.p_memsz)) {
-				log_printf("Linux PT_LOAD %08x-%08x overlaps DT-reserved memory\r\n",
+				log_printf(LOG_ERROR, "Linux PT_LOAD %08x-%08x overlaps DT-reserved memory\r\n",
 					   phdr.p_paddr, phdr.p_paddr + phdr.p_memsz);
 				ret = ELF_ERR_INVALID_EXEC;
 				goto fail;
@@ -365,7 +365,7 @@ static int _elfLoadFile(int fd, const void *dtb, const void *initrd, u32 initrdS
 				u32 entryOff = ehdr.e_entry - phdr.p_vaddr;
 
 				if (phdr.p_paddr + entryOff < phdr.p_paddr) {
-					log_puts("Linux physical entry address overflows");
+					log_puts(LOG_ERROR, "Linux physical entry address overflows");
 					ret = ELF_ERR_INVALID_EXEC;
 					goto fail;
 				}
@@ -377,7 +377,7 @@ static int _elfLoadFile(int fd, const void *dtb, const void *initrd, u32 initrdS
 				linuxLoadEnd = phdr.p_paddr + phdr.p_memsz;
 		}
 		if (!linuxEntryFound) {
-			log_printf("Linux entry %08x is not in a PT_LOAD segment\r\n", ehdr.e_entry);
+			log_printf(LOG_ERROR, "Linux entry %08x is not in a PT_LOAD segment\r\n", ehdr.e_entry);
 			ret = ELF_ERR_INVALID_EXEC;
 			goto fail;
 		}
@@ -403,13 +403,13 @@ static int _elfLoadFile(int fd, const void *dtb, const void *initrd, u32 initrdS
 	for (i = 0; i < ehdr.e_phnum; i++) {
 		res = FS_Seek(fd, (ssize_t)(ehdr.e_phoff + (i * ehdr.e_phentsize)));
 		if (res != (ssize_t)(ehdr.e_phoff + (i * ehdr.e_phentsize))) {
-			log_printf("FS_Seek for phdr returned: %zd\r\n", res);
+			log_printf(LOG_ERROR, "FS_Seek for phdr returned: %zd\r\n", res);
 			ret = ELF_ERR_FS_ERROR;
 			goto fail;
 		}
 		res = FS_Read(fd, &phdr, sizeof(phdr));
 		if (res != sizeof(phdr)) {
-			log_printf("FS_Read for phdr returned: %zd\r\n", res);
+			log_printf(LOG_ERROR, "FS_Read for phdr returned: %zd\r\n", res);
 			ret = ELF_ERR_FS_ERROR;
 			goto fail;
 		}
@@ -422,15 +422,15 @@ static int _elfLoadFile(int fd, const void *dtb, const void *initrd, u32 initrdS
 
 		res = FS_Seek(fd, (ssize_t)off);
 		if (res != (ssize_t)off) {
-			log_printf("FS_Seek for segment %d returned: %zd\r\n", i, res);
+			log_printf(LOG_ERROR, "FS_Seek for segment %d returned: %zd\r\n", i, res);
 			ret = ELF_ERR_FS_ERROR;
 			goto fail;
 		}
-		log_printf("Loading segment %d from offset %u to addr %08x, size %u\r\n", i, phdr.p_offset, (u32)(uintptr_t)addr, size);
+		log_printf(LOG_VERBOSE, "Loading segment %d from offset %u to addr %08x, size %u\r\n", i, phdr.p_offset, (u32)(uintptr_t)addr, size);
 		loadStarted = true;
 		res = FS_Read(fd, addr, size);
 		if (res != (ssize_t)size) {
-			log_printf("FS_Read for segment %d returned: %zd\r\n", i, res);
+			log_printf(LOG_ERROR, "FS_Read for segment %d returned: %zd\r\n", i, res);
 			ret = ELF_ERR_FS_ERROR;
 			goto fail;
 		}
@@ -459,7 +459,7 @@ static int _elfLoadFile(int fd, const void *dtb, const void *initrd, u32 initrdS
 		memmove(newDtb, dtb, dtbMoveSize);
 		dcache_flush(newDtb, dtbMoveSize);
 		dtb = newDtb;
-		log_printf("ELF: Linux PT_LOAD end %08x, moved DTB to %08x-%08x\r\n",
+		log_printf(LOG_VERBOSE, "ELF: Linux PT_LOAD end %08x, moved DTB to %08x-%08x\r\n",
 		           linuxLoadEnd, dtbMovePhys, dtbMovePhys + dtbMoveSize);
 	}
 
@@ -481,7 +481,7 @@ static int _elfLoadFile(int fd, const void *dtb, const void *initrd, u32 initrdS
 		u32 dtbPhys = (u32)(uintptr_t)virtToPhys(dtb);
 
 		ELF_InstallLinuxData(entry, initrd, initrdSize, cmdline, cmdlineFlags);
-		log_printf("ELF: entering Linux at %08x with DTB %08x\r\n", entry, dtbPhys);
+		log_printf(LOG_INFO, "ELF: entering Linux at %08x with DTB %08x\r\n", entry, dtbPhys);
 		H_VIBlack();
 		ELF_DoEntry(dtbPhys, entry, 0, (void *)(uintptr_t)entry, true);
 	} else {

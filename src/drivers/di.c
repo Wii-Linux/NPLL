@@ -255,14 +255,14 @@ static int diReset(void) {
 
 		ret = diDoCMDTimeout(DI_CMD_GET_STATUS, 0, 0, NULL, 0, DI_TIMEOUT_STATUS_US);
 		if (ret == 0) {
-			log_printf("reset status took %d attempts\r\n", attempts);
+			log_printf(LOG_INFO, "reset status took %d attempts\r\n", attempts);
 			return 0;
 		}
 		else if (ret != -ETIMEDOUT)
 			return ret;
 	}
 
-	log_puts("Drive did not respond");
+	log_puts(LOG_WARNING, "Drive did not respond");
 	return -ENODEV;
 }
 
@@ -306,7 +306,7 @@ static int diDoCMDTimeout(u32 cmdbuf0, u32 cmdbuf1, u32 cmdbuf2, void *data, uin
 
 	ret = diWaitIdle(timeoutUs);
 	if (ret) {
-		log_printf("timed out waiting for DI idle; CR=%08x\r\n", regs->cr);
+		log_printf(LOG_ERROR, "timed out waiting for DI idle; CR=%08x\r\n", regs->cr);
 		return ret;
 	}
 
@@ -344,10 +344,10 @@ static int diDoCMDTimeout(u32 cmdbuf0, u32 cmdbuf1, u32 cmdbuf2, void *data, uin
 	if (diStopping)
 		return -EINTR;
 	if (ret) {
-		log_puts("timed out waiting on cmd");
-		log_printf("cmd: %08x %08x %08x\r\n", cmdbuf0, cmdbuf1, cmdbuf2);
-		log_printf("DMA of %uB @ %08x\r\n", dataLen, (u32)(uintptr_t)data);
-		log_printf("CR=%08x\r\n", regs->cr);
+		log_puts(LOG_ERROR, "timed out waiting on cmd");
+		log_printf(LOG_ERROR, "cmd: %08x %08x %08x\r\n", cmdbuf0, cmdbuf1, cmdbuf2);
+		log_printf(LOG_ERROR, "DMA of %uB @ %08x\r\n", dataLen, (u32)(uintptr_t)data);
+		log_printf(LOG_ERROR, "CR=%08x\r\n", regs->cr);
 		return -ETIMEDOUT;
 	}
 
@@ -360,7 +360,7 @@ static int diDoCMDTimeout(u32 cmdbuf0, u32 cmdbuf1, u32 cmdbuf2, void *data, uin
 	if (data) {
 		residual = regs->length;
 		if (residual) {
-			log_printf("cmd %08x incomplete DMA: %uB left of %uB\r\n", cmdbuf0, residual, dataLen);
+			log_printf(LOG_ERROR, "cmd %08x incomplete DMA: %uB left of %uB\r\n", cmdbuf0, residual, dataLen);
 			return -EIO;
 		}
 		dcache_invalidate(data, dataLen);
@@ -376,14 +376,14 @@ static int diUnlockGC(void) {
 	ret = diDoCMDTimeout(DI_CMD_GCN_UNLOCK1A, DI_CMD_GCN_UNLOCK1B, DI_CMD_GCN_UNLOCK1C, NULL, 0, DI_TIMEOUT_SHORT_US);
 	/* expected to produce DEINT */
 	if (ret && ret != -EIO) {
-		log_printf("GC unlock 1 failed: %d SR=%08x\r\n", ret, regs->sr);
+		log_printf(LOG_ERROR, "GC unlock 1 failed: %d SR=%08x\r\n", ret, regs->sr);
 		return ret;
 	}
 
 	/* [ff][00]DVD-GAME[03][00] */
 	ret = diDoCMDTimeout(DI_CMD_GCN_UNLOCK2A, DI_CMD_GCN_UNLOCK2B, DI_CMD_GCN_UNLOCK2C, NULL, 0, DI_TIMEOUT_SHORT_US);
 	if (ret)
-		log_printf("GC unlock 2 failed: %d SR=%08x\r\n", ret, regs->sr);
+		log_printf(LOG_ERROR, "GC unlock 2 failed: %d SR=%08x\r\n", ret, regs->sr);
 
 	return ret;
 }
@@ -486,7 +486,7 @@ static int diWaitForStatus(const char *ctx, u32 *status) {
 		msleep(10);
 	} while (!T_HasElapsed(tb, 30 * 1000 * 1000));
 
-	log_printf("%s: DI did not become ready; ret=%d CR=%08x SR=%08x\r\n", ctx, ret, regs->cr, regs->sr);
+	log_printf(LOG_ERROR, "%s: DI did not become ready; ret=%d CR=%08x SR=%08x\r\n", ctx, ret, regs->cr, regs->sr);
 	return ret ? ret : -ETIMEDOUT;
 }
 
@@ -543,18 +543,18 @@ static int diReadDiscSize(u64 *size) {
 	if (ret) {
 		if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE) {
 			*size = GCN_DISC_SIZE;
-			log_printf("Using fallback GameCube disc size: %llu bytes\r\n", *size);
+			log_printf(LOG_WARNING, "Using fallback GameCube disc size: %llu bytes\r\n", *size);
 			return 0;
 		}
 
 		/* Wii drives refuse this for original Wii discs (053100) */
 		if (!usingWiiDVDRRead) {
 			*size = WII_SL_DISC_SIZE;
-			log_printf("No physical format info (%d); using fallback Wii single-layer disc size: %llu bytes\r\n", ret, *size);
+			log_printf(LOG_WARNING, "No physical format info (%d); using fallback Wii single-layer disc size: %llu bytes\r\n", ret, *size);
 			return 0;
 		}
 
-		log_printf("Read physical format info failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "Read physical format info failed: %d\r\n", ret);
 		return ret;
 	}
 
@@ -563,18 +563,18 @@ static int diReadDiscSize(u64 *size) {
 	if (last < first || (!usingWiiDVDRRead && !first && !last)) {
 		if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE) {
 			*size = GCN_DISC_SIZE;
-			log_printf("Using fallback GameCube disc size: %llu bytes\r\n", *size);
+			log_printf(LOG_WARNING, "Using fallback GameCube disc size: %llu bytes\r\n", *size);
 			return 0;
 		}
 
 		*size = WII_SL_DISC_SIZE;
-		log_printf("Using fallback Wii single-layer disc size: %llu bytes\r\n", *size);
+		log_printf(LOG_WARNING, "Using fallback Wii single-layer disc size: %llu bytes\r\n", *size);
 		return 0;
 	}
 
 	sectors = last - first + 1;
 	*size = (u64)sectors * DVD_BLOCK_SIZE;
-	log_printf("Disc format: first PSN=%08x last PSN=%08x, size=%llu bytes\r\n", first, last, *size);
+	log_printf(LOG_VERBOSE, "Disc format: first PSN=%08x last PSN=%08x, size=%llu bytes\r\n", first, last, *size);
 	return 0;
 }
 
@@ -582,7 +582,7 @@ static int diRegisterMedia(void) {
 	int ret;
 
 	if (!mediaValidated) {
-		log_puts("refusing to register unvalidated DI media");
+		log_puts(LOG_ERROR, "refusing to register unvalidated DI media");
 		return -ENOMEDIUM;
 	}
 
@@ -598,7 +598,7 @@ static int diRegisterMedia(void) {
 		return ret;
 	}
 	if (!diBdev.size) {
-		log_puts("refusing to register zero-sized DI media");
+		log_puts(LOG_ERROR, "refusing to register zero-sized DI media");
 		return -EIO;
 	}
 
@@ -646,7 +646,7 @@ static int diValidateMediaRead(void) {
 
 	memset(buf, 0, sizeof(buf));
 	ret = diReadRaw(buf, sizeof(buf), 0);
-	log_printf("DI validate sector 0: ret=%d status=%08x\r\n", ret, diGetStatus());
+	log_printf(LOG_VERBOSE, "DI validate sector 0: ret=%d status=%08x\r\n", ret, diGetStatus());
 	if (!ret && diBufInteresting(buf, sizeof(buf))) {
 		mediaValidated = true;
 		return 0;
@@ -654,7 +654,7 @@ static int diValidateMediaRead(void) {
 
 	memset(buf, 0, sizeof(buf));
 	ret = diReadRaw(buf, sizeof(buf), 16 * DVD_BLOCK_SIZE);
-	log_printf("DI validate sector 16: ret=%d status=%08x ident=%02x%02x%02x%02x%02x\r\n",
+	log_printf(LOG_VERBOSE, "DI validate sector 16: ret=%d status=%08x ident=%02x%02x%02x%02x%02x\r\n",
 		   ret, diGetStatus(), buf[1], buf[2], buf[3], buf[4], buf[5]);
 	if (!ret && diBufInteresting(buf, sizeof(buf))) {
 		mediaValidated = true;
@@ -667,7 +667,7 @@ static int diValidateMediaRead(void) {
 
 static enum diMediaState diClassifyProbe(int readIDRet, u32 status, const struct discID *discID) {
 	if (!readIDRet) {
-		log_printf("Disc ID: %02x%02x%02x%02x%02x%02x\r\n",
+		log_printf(LOG_INFO, "Disc ID: %02x%02x%02x%02x%02x%02x\r\n",
 			discID->bytes[0], discID->bytes[1], discID->bytes[2],
 			discID->bytes[3], discID->bytes[4], discID->bytes[5]);
 		return DI_MEDIA_ORIGINAL;
@@ -711,18 +711,18 @@ tryAgain:
 	status = diGetStatus();
 	diStatusToStr(status, statusStr, sizeof(statusStr));
 	media = diClassifyProbe(ret, status, &discID);
-	log_printf("Drive status: %08x %s, read ID ret=%d, media=%d, gcnPatched=%d\r\n",
+	log_printf(LOG_VERBOSE, "Drive status: %08x %s, read ID ret=%d, media=%d, gcnPatched=%d\r\n",
 		   status, statusStr, ret, media, patchedGCNMedia);
 
 	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_GAMECUBE && patchedGCNMedia && media != DI_MEDIA_ORIGINAL) {
 		ret = diValidateMediaRead();
 		if (!ret)
 			return diRegisterMedia();
-		log_printf("Patched GCN media validation failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "Patched GCN media validation failed: %d\r\n", ret);
 	}
 
 	if (media == DI_MEDIA_DVDR_REJECTED && H_ConsoleInfo.physConsole != CONSOLE_TYPE_GAMECUBE) {
-		log_puts("DVD-R style read commands required");
+		log_puts(LOG_INFO, "DVD-R style read commands required");
 		usingWiiDVDRRead = true;
 		ret = diValidateMediaRead();
 		if (ret)
@@ -730,7 +730,7 @@ tryAgain:
 		return diRegisterMedia();
 	}
 	else if (media == DI_MEDIA_EMPTY) {
-		log_puts("No disc present");
+		log_puts(LOG_INFO, "No disc present");
 		usingWiiDVDRRead = false;
 		patchedGCNMedia = false;
 		return -ENOMEDIUM;
@@ -744,11 +744,11 @@ tryAgain:
 		ret = diTryGCNPatchOnRejectedMedia(ret, status);
 		if (!ret)
 			return diProbeNewMedia();
-		log_puts("No media ready after lid close; leaving media unregistered");
+		log_puts(LOG_WARNING, "No media ready after lid close; leaving media unregistered");
 		return ret;
 	}
 	else if (media == DI_MEDIA_UNKNOWN) {
-		log_printf("Read Disc ID failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "Read Disc ID failed: %d\r\n", ret);
 		usingWiiDVDRRead = false;
 		ret = diTryGCNPatchOnRejectedMedia(ret, status);
 		if (!ret)
@@ -784,7 +784,7 @@ static int diReadMem32(u32 addr, u32 *dat) {
 
 	ret = diWaitIdle(DI_TIMEOUT_PATCH_US);
 	if (ret) {
-		log_printf("debug readmem timeout addr=%08x CR=%08x\r\n", addr, regs->cr);
+		log_printf(LOG_ERROR, "debug readmem timeout addr=%08x CR=%08x\r\n", addr, regs->cr);
 		return ret;
 	}
 
@@ -820,7 +820,7 @@ static int diWriteMem32(u32 addr, u32 dat) {
 	IRQ_Restore(irqs);
 	ret = diWaitIdle(DI_TIMEOUT_PATCH_US);
 	if (ret) {
-		log_printf("debug writemem setup timeout addr=%08x CR=%08x\r\n", addr, regs->cr);
+		log_printf(LOG_ERROR, "debug writemem setup timeout addr=%08x CR=%08x\r\n", addr, regs->cr);
 		return ret;
 	}
 
@@ -837,7 +837,7 @@ static int diWriteMem32(u32 addr, u32 dat) {
 	IRQ_Restore(irqs);
 	ret = diWaitIdle(DI_TIMEOUT_PATCH_US);
 	if (ret)
-		log_printf("debug writemem data timeout addr=%08x dat=%08x CR=%08x\r\n", addr, dat, regs->cr);
+		log_printf(LOG_ERROR, "debug writemem data timeout addr=%08x dat=%08x CR=%08x\r\n", addr, dat, regs->cr);
 	return ret;
 }
 
@@ -896,37 +896,37 @@ static int diApplyGCNPatches(void) {
 	if(patchCode == NULL)
 		return -ENODEV;    /* Unsupported drive */
 
-	log_printf("Drive date %08x\r\n", driveDate);
-	log_puts("Unlocking drive");
+	log_printf(LOG_INFO, "Drive date %08x\r\n", driveDate);
+	log_puts(LOG_VERBOSE, "Unlocking drive");
 	ret = diUnlockGC();
 	if (ret)
 		return ret;
-	log_puts("Write patch");
+	log_puts(LOG_VERBOSE, "Write patch");
 	ret = diWriteMemArray(0xff40d000, patchCode, 0x1F0);
 	if (ret)
 		return ret;
 	ret = diWriteMem32(0x804c, 0x00d04000);
 	if (ret)
 		return ret;
-	log_printf("Set extension %08x\r\n", diGetStatus());
+	log_printf(LOG_VERBOSE, "Set extension %08x\r\n", diGetStatus());
 	ret = diDoCMDTimeout(DI_CMD_SETEXTENSION, 0, 0, NULL, 0, DI_TIMEOUT_PATCH_US);
 	if (ret)
 		return ret;
-	log_printf("Unlock again %08x\r\n", diGetStatus());
+	log_printf(LOG_VERBOSE, "Unlock again %08x\r\n", diGetStatus());
 	ret = diUnlockGC();
 	if (ret)
 		return ret;
-	log_printf("Debug Motor On %08x\r\n", diGetStatus());
+	log_printf(LOG_VERBOSE, "Debug Motor On %08x\r\n", diGetStatus());
 	ret = diDoCMDTimeout(DI_CMD_DEBUG_BASE | DEBUG_ACCEPT_COPY | DEBUG_START_DRIVE, 1, 0, NULL, 0, DI_TIMEOUT_PATCH_US);
 	if (ret && ret != -EIO)
 		return ret;
 	if (ret == -EIO)
-		log_puts("Debug Motor On signaled DEINT; continuing");
-	log_printf("Set Status %08x\r\n", diGetStatus());
+		log_puts(LOG_WARNING, "Debug Motor On signaled DEINT; continuing");
+	log_printf(LOG_VERBOSE, "Set Status %08x\r\n", diGetStatus());
 	ret = diDoCMDTimeout(DI_CMD_SET_STATUS, 0, 0, NULL, 0, DI_TIMEOUT_PATCH_US);
 	if (ret)
 		return ret;
-	log_printf("Set Status - done %08x\r\n", diGetStatus());
+	log_printf(LOG_VERBOSE, "Set Status - done %08x\r\n", diGetStatus());
 	patchedGCNMedia = true;
 	return 0;
 }
@@ -941,13 +941,13 @@ static int diTryGCNPatchOnRejectedMedia(int readIDRet, u32 status) {
 		return -EAGAIN;
 
 	diStatusToStr(status, statusStr, sizeof(statusStr));
-	log_printf("GCN media may need firmware patch: read ID ret=%d status=%08x %s\r\n",
+	log_printf(LOG_WARNING, "GCN media may need firmware patch: read ID ret=%d status=%08x %s\r\n",
 		   readIDRet, status, statusStr);
-	log_puts("suspected stock GCN drive fw rejecting DVD-R, trying patches");
+	log_puts(LOG_WARNING, "suspected stock GCN drive fw rejecting DVD-R, trying patches");
 	ret = diApplyGCNPatches();
 	if (ret) {
-		log_printf("Firmware patch failed: %d\r\n", ret);
-		log_puts("Resetting DI after failed firmware patch");
+		log_printf(LOG_ERROR, "Firmware patch failed: %d\r\n", ret);
+		log_puts(LOG_WARNING, "Resetting DI after failed firmware patch");
 		diReset();
 		return ret;
 	}
@@ -973,13 +973,13 @@ static void diCoverPoller(void *dummy) {
 	if (prevState == curState)
 		return;
 
-	log_printf("DI Cover status: %s -> %s\r\n", cvrToStr[prevState], cvrToStr[curState]);
+	log_printf(LOG_INFO, "DI Cover status: %s -> %s\r\n", cvrToStr[prevState], cvrToStr[curState]);
 
 	status = diGetStatus();
 	if (diStopping)
 		return;
 	diStatusToStr(status, statusStr, sizeof(statusStr));
-	log_printf("Drive status: %08x %s\r\n", status, statusStr);
+	log_printf(LOG_VERBOSE, "Drive status: %08x %s\r\n", status, statusStr);
 
 	if (curState) {
 		if (bdevRegistered) {
@@ -993,24 +993,24 @@ static void diCoverPoller(void *dummy) {
 	}
 	else if (!curState) {
 		if (H_ConsoleInfo.physConsole != CONSOLE_TYPE_GAMECUBE) {
-			log_puts("Resetting DI after lid close");
+			log_puts(LOG_VERBOSE, "Resetting DI after lid close");
 			diReset();
 			if (diWaitForStatus("lid close reset", &status))
 				return;
 		}
 		ret = diProbeNewMedia();
 		if (ret == -EAGAIN)
-			log_puts("DI media probe remains ambiguous; leaving media unregistered");
+			log_puts(LOG_WARNING, "DI media probe remains ambiguous; leaving media unregistered");
 	}
 }
 
 static void diUnwedge(void) {
 	if (diWaitIdle(DI_TIMEOUT_STATUS_US) == -ETIMEDOUT) {
 		if (diDrv.state == DRIVER_STATE_NOT_READY)
-			log_puts("DI still busy during shutdown!!");
+			log_puts(LOG_ERROR, "DI still busy during shutdown!!");
 		else if (diDrv.state == DRIVER_STATE_INITIALIZING ||
 		    diDrv.state == DRIVER_STATE_INITIALIZING_CLEANABLE)
-			log_puts("DI still busy during init!!");
+			log_puts(LOG_ERROR, "DI still busy during init!!");
 
 		/* try to force it to go away */
 		regs->sr |= DI_SR_BRK;
@@ -1033,7 +1033,7 @@ static bool diCanSkipReset(void) {
 
 	ret = diGetStatusRaw(&status);
 	if (ret) {
-		log_printf("Pre-reset status request failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "Pre-reset status request failed: %d\r\n", ret);
 		return false;
 	}
 
@@ -1044,11 +1044,11 @@ static bool diCanSkipReset(void) {
 	state = DI_STATUS_GET_STATUS(status);
 	if (state != DI_STATUS_OK && state != DI_STATUS_LID_OPEN &&
 	    state != DI_STATUS_NO_DISC && state != DI_STATUS_ID_NOT_READ) {
-		log_printf("Drive status %08x needs a reset\r\n", status);
+		log_printf(LOG_VERBOSE, "Drive status %08x needs a reset\r\n", status);
 		return false;
 	}
 
-	log_printf("Drive status %08x is usable, skipping reset\r\n", status);
+	log_printf(LOG_VERBOSE, "Drive status %08x is usable, skipping reset\r\n", status);
 	return true;
 }
 
@@ -1060,7 +1060,7 @@ static int diWaitPresence(void) {
 	u64 tb = mftb();
 	u32 sr;
 
-	log_puts("Drive busy, waiting for disc spin-up");
+	log_puts(LOG_VERBOSE, "Drive busy, waiting for disc spin-up");
 	while (regs->cr & DI_CR_TSTART) {
 		if (T_HasElapsed(tb, DI_TIMEOUT_MEDIA_US)) {
 			/* never answered; break it off before the reset */
@@ -1074,7 +1074,7 @@ static int diWaitPresence(void) {
 	/* Not dead, just spinning up */
 	sr = regs->sr & DI_SR_INTS;
 	diAckSR(sr);
-	log_printf("Drive answered after %u ms (SR %02x)\r\n", T_ElapsedUsecs(tb) / 1000, sr);
+	log_printf(LOG_VERBOSE, "Drive answered after %u ms (SR %02x)\r\n", T_ElapsedUsecs(tb) / 1000, sr);
 	return 0;
 }
 
@@ -1131,7 +1131,7 @@ static void diInit(void) {
 
 		IRQ_Restore(irqs);
 		if (ret) {
-			log_printf("Pre-reset inquiry failed (%d); treating drive as absent\r\n", ret);
+			log_printf(LOG_ERROR, "Pre-reset inquiry failed (%d); treating drive as absent\r\n", ret);
 			return;
 		}
 	}
@@ -1168,22 +1168,22 @@ static void diInit(void) {
 	if (diStopping)
 		return;
 
-	log_printf("Drive date: (MM/DD/YYYY) %02x/%02x/%04x\r\n", (H_DIInquiryResp.date & 0x0000ff00) >> 8, H_DIInquiryResp.date & 0x000000ff, (H_DIInquiryResp.date & 0xffff0000) >> 16);
+	log_printf(LOG_INFO, "Drive date: (MM/DD/YYYY) %02x/%02x/%04x\r\n", (H_DIInquiryResp.date & 0x0000ff00) >> 8, H_DIInquiryResp.date & 0x000000ff, (H_DIInquiryResp.date & 0xffff0000) >> 16);
 	if (H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII)
-		log_printf("Drive type: %s\r\n", dateToRevWii(H_DIInquiryResp.date));
+		log_printf(LOG_INFO, "Drive type: %s\r\n", dateToRevWii(H_DIInquiryResp.date));
 	driveDate = H_DIInquiryResp.date;
 	H_SetVarEv(VAREV_DI_DEVCODE);
 
 	if (diWaitForStatus("init reset", &rawStatus)) {
 		if (diStopping)
 			return;
-		log_puts("Failed to get drive status after reset, seems dead / disconnected");
+		log_puts(LOG_ERROR, "Failed to get drive status after reset, seems dead / disconnected");
 		diDrv.state = DRIVER_STATE_NO_HARDWARE;
 		return;
 	}
 
 	diStatusToStr(rawStatus, status, 128);
-	log_printf("Drive status: %08x %s\r\n", rawStatus, status);
+	log_printf(LOG_VERBOSE, "Drive status: %08x %s\r\n", rawStatus, status);
 
 	mediaValidated = false;
 	usingWiiDVDRRead = false;
@@ -1193,7 +1193,7 @@ static void diInit(void) {
 	if (diStopping)
 		return;
 	diStatusToStr(rawStatus, status, 128);
-	log_printf("Drive status: %08x %s\r\n", rawStatus, status);
+	log_printf(LOG_VERBOSE, "Drive status: %08x %s\r\n", rawStatus, status);
 
 	lastDICVR = regs->cvr;
 	if (!(lastDICVR & DI_CVR_CVR)) {
@@ -1203,7 +1203,7 @@ static void diInit(void) {
 
 		/* the drive may not have been as usable as it claimed */
 		if (skippedReset && ret && ret != -ENOMEDIUM && !(regs->cr & DI_CR_TSTART)) {
-			log_printf("Probe without reset failed (%d), resetting\r\n", ret);
+			log_printf(LOG_WARNING, "Probe without reset failed (%d), resetting\r\n", ret);
 			if (diResetAndWait(&rawStatus)) {
 				if (!diStopping)
 					diDrv.state = DRIVER_STATE_NO_HARDWARE;
@@ -1215,7 +1215,7 @@ static void diInit(void) {
 		}
 
 		if (ret == -EAGAIN)
-			log_puts("Initial DI media probe remains ambiguous; leaving media unregistered");
+			log_puts(LOG_WARNING, "Initial DI media probe remains ambiguous; leaving media unregistered");
 	}
 
 	T_QueueRepeatingEvent(200 * 1000, diCoverPoller, NULL);
@@ -1228,7 +1228,7 @@ static void diInit(void) {
 	if (diStopping)
 		return;
 	diStatusToStr(rawStatus, status, 128);
-	log_printf("Drive status: %08x %s\r\n", rawStatus, status);
+	log_printf(LOG_VERBOSE, "Drive status: %08x %s\r\n", rawStatus, status);
 
 	/* Do not let cleanup interleave with the final state publication. */
 	irqs = IRQ_DisableSave();

@@ -231,7 +231,7 @@ static void handleEscape(char c) {
 			posX = 0;
 			posY = 0;
 		} else {
-			log_printf("clear mode was %d\r\n", mode);
+			log_printf(LOG_WARNING, "clear mode was %d\r\n", mode);
 			assert_msg(false, "invalid clear mode");
 		}
 		break;
@@ -328,7 +328,7 @@ static void handleEscape(char c) {
 		break;
 	}
 	default:
-		log_printf("unrecognized escape sequence: %*s\n",
+		log_printf(LOG_WARNING, "unrecognized escape sequence: %*s\n",
 		      escapeLen, escapeBuf);
 	}
 
@@ -509,7 +509,7 @@ void V_Flush(void) {
 			total += tbEnd[benchIdx] - tbStart[benchIdx];
 		total /= ticksPerUsec;
 		total /= numFlushes;
-		log_printf("avg V_Flush us: %u\r\n", total);
+		log_printf(LOG_VERBOSE, "avg V_Flush us: %u\r\n", total);
 		flushTB = mftb();
 		numFlushes = 0;
 	}
@@ -540,7 +540,7 @@ void V_Register(struct videoInfo *info) {
 	if (i == numConsoles)
 		numConsoles++;
 
-	log_printf("Registering driver %s: %dx%d @ 0x%08x\r\n", info->driver->name, info->width, info->height, (u32)(uintptr_t)info->fb);
+	log_printf(LOG_INFO, "Registering driver %s: %dx%d @ 0x%08x\r\n", info->driver->name, info->width, info->height, (u32)(uintptr_t)info->fb);
 	console = &consoles[i];
 	memset(console, 0, sizeof(*console));
 	console->info = info;
@@ -553,6 +553,7 @@ void V_Register(struct videoInfo *info) {
 	console->outDev.rows = info->height / FONT_HEIGHT;
 	console->outDev.driver = info->driver;
 	console->outDev.priv = console;
+	console->outDev.minLogLevel = LOG_INFO;
 	console->dirtyMaxX = info->width;
 	console->dirtyMaxY = info->height;
 	console->dirty = true;
@@ -749,7 +750,7 @@ int V_SaveScreenshot(void) {
 		}
 	}
 	if (!targetPart) {
-		log_puts("screenshot: no writable FAT SD/SDGecko found");
+		log_puts(LOG_ERROR, "screenshot: no writable FAT SD/SDGecko found");
 		return -1;
 	}
 	if (targetPart != oldPart && FS_Mount(targetFS, targetPart))
@@ -776,7 +777,7 @@ int V_SaveScreenshot(void) {
 	bmp->dibHdr.rawSize = npll_cpu_to_le32(imageSize);
 
 	if (!V_LockFB()) {
-		log_puts("V_LockFB failed");
+		log_puts(LOG_ERROR, "V_LockFB failed");
 		goto free_file;
 	}
 	for (y = V_FbHeight; y-- > 0;) {
@@ -792,16 +793,16 @@ int V_SaveScreenshot(void) {
 
 	fd = FS_Create("npllssht.bmp");
 	if (fd < 0) {
-		log_printf("FS_Create failed: %d\r\n", fd);
+		log_printf(LOG_ERROR, "FS_Create failed: %d\r\n", fd);
 		goto free_file;
 	}
 	ret = (int)FS_Write(fd, file, fileSize);
 	if (ret == (int)fileSize) {
 		ret = 0;
-		log_printf("screenshot: wrote npllssht.bmp to %s\r\n", targetPart->bdev->name);
+		log_printf(LOG_INFO, "screenshot: wrote npllssht.bmp to %s\r\n", targetPart->bdev->name);
 	}
 	else
-		log_printf("FS_Write failed: %d\r\n", ret);
+		log_printf(LOG_ERROR, "FS_Write failed: %d\r\n", ret);
 free_file:
 	free(file);
 out:
@@ -813,6 +814,6 @@ out:
 			(void)FS_Mount(oldFS, oldPart);
 	}
 	if (ret)
-		log_printf("screenshot: write failed (%d)\r\n", ret);
+		log_printf(LOG_ERROR, "screenshot: write failed (%d)\r\n", ret);
 	return ret;
 }

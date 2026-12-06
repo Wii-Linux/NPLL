@@ -40,14 +40,14 @@ int L_LoadNetConfigDatFromSFFS(void) {
 
 	size = FS_GetSize(fd);
 	if (size != NETCFG_SIZE) {
-		log_printf("net config.dat wrong size: %zd != %d\r\n", size, NETCFG_SIZE);
+		log_printf(LOG_ERROR, "net config.dat wrong size: %zd != %d\r\n", size, NETCFG_SIZE);
 		FS_Close(fd);
 		return -EINVAL;
 	}
 
 	size = FS_Read(fd, netcfgTmp, NETCFG_SIZE);
 	if (size != NETCFG_SIZE) {
-		log_printf("net config.dat read failed: %zd\r\n", size);
+		log_printf(LOG_ERROR, "net config.dat read failed: %zd\r\n", size);
 		return (int)size;
 	}
 
@@ -305,7 +305,7 @@ bool L_RangeReserved(const void *fdt, u32 start, u32 size) {
 
 	ret = L_CollectReserved(fdt, ranges, 64, &count);
 	if (ret) {
-		log_printf("L_CollectReserved failed: %d (%s)\r\n", ret, fdt_strerror(ret));
+		log_printf(LOG_ERROR, "L_CollectReserved failed: %d (%s)\r\n", ret, fdt_strerror(ret));
 		return true;
 	}
 
@@ -536,14 +536,14 @@ int L_PrepareDTB(struct linuxBootFiles *files, const char *cmdline) {
 		sprintf(netcfgName, "netcfg@%x", (u32)(uintptr_t)virtToPhys(netcfg));
 		netcfgNode = fdt_add_subnode(fdt, reserved, netcfgName);
 		if (netcfgNode < 0) {
-			log_printf("fdt_add_subnode: %d\r\n", netcfgNode);
+			log_printf(LOG_VERBOSE, "fdt_add_subnode: %d\r\n", netcfgNode);
 			goto out;
 		}
 
 		ret = fdt_setprop(fdt, netcfgNode, "compatible", "nintendo,wii-netcfg",
 			(int)sizeof("nintendo,wii-netcfg"));
 		if (ret < 0) {
-			log_printf("fdt_setprop_string: %d\r\n", ret);
+			log_printf(LOG_VERBOSE, "fdt_setprop_string: %d\r\n", ret);
 			goto out;
 		}
 
@@ -551,10 +551,10 @@ int L_PrepareDTB(struct linuxBootFiles *files, const char *cmdline) {
 		reg[1] = cpu_to_fdt32(NETCFG_SIZE + 8);
 		ret = fdt_setprop(fdt, netcfgNode, "reg", reg, sizeof(reg));
 		if (ret < 0) {
-			log_printf("fdt_ap_adr: %d\r\n", ret);
+			log_printf(LOG_VERBOSE, "fdt_ap_adr: %d\r\n", ret);
 			goto out;
 		}
-		log_puts("fdt netcfg done");
+		log_puts(LOG_VERBOSE, "fdt netcfg done");
 	}
 
 out:
@@ -565,6 +565,6 @@ out:
 	return 0;
 
 fail:
-	log_printf("device tree preparation failed: %s\r\n", fdt_strerror(ret));
+	log_printf(LOG_ERROR, "device tree preparation failed: %s\r\n", fdt_strerror(ret));
 	return ret;
 }

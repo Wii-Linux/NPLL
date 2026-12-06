@@ -786,7 +786,7 @@ static int ehciControlTransfer(struct usbHostController *hc, struct usbTransfer 
 			break;
 
 		if (T_HasElapsed(start, transfer->timeoutUsecs)) {
-			log_printf("bus %u control timeout: qTD %08x, overlay %08x\r\n",
+			log_printf(LOG_ERROR, "bus %u control timeout: qTD %08x, overlay %08x\r\n",
 				hc->bus, qtdToken, npll_le32_to_cpu(sched->qh.overlayToken)
 			);
 			transfer->status = USB_TRANSFER_TIMEOUT;
@@ -805,7 +805,7 @@ finished:
 	completed = 0;
 
 	if (failureToken) {
-		log_printf("bus %u control transfer failed, qTD token %08x\r\n", hc->bus, failureToken);
+		log_printf(LOG_ERROR, "bus %u control transfer failed, qTD token %08x\r\n", hc->bus, failureToken);
 		transfer->actualLength = 0;
 		transfer->status = (failureToken & (EHCI_QTD_DBE | EHCI_QTD_BABBLE | EHCI_QTD_XACT)) ? USB_TRANSFER_ERROR : USB_TRANSFER_STALL;
 		return 0;
@@ -829,7 +829,7 @@ finished:
 		cursor += chunk;
 
 		if (qtdToken & EHCI_QTD_ERROR) {
-			log_printf("bus %u control data qTD %u failed, token %08x\r\n", hc->bus, i, qtdToken);
+			log_printf(LOG_ERROR, "bus %u control data qTD %u failed, token %08x\r\n", hc->bus, i, qtdToken);
 			transfer->actualLength = completed;
 			transfer->status = (qtdToken & (EHCI_QTD_DBE | EHCI_QTD_BABBLE | EHCI_QTD_XACT)) ? USB_TRANSFER_ERROR : USB_TRANSFER_STALL;
 			return 0;
@@ -846,7 +846,7 @@ finished:
 
 	qtdToken = npll_le32_to_cpu(sched->qtd[statusIndex].token);
 	if (qtdToken & EHCI_QTD_ERROR) {
-		log_printf("bus %u control status qTD failed, token %08x\r\n", hc->bus, qtdToken);
+		log_printf(LOG_ERROR, "bus %u control status qTD failed, token %08x\r\n", hc->bus, qtdToken);
 		transfer->status = (qtdToken & (EHCI_QTD_DBE | EHCI_QTD_BABBLE | EHCI_QTD_XACT)) ? USB_TRANSFER_ERROR : USB_TRANSFER_STALL;
 		return 0;
 	}
@@ -961,7 +961,7 @@ static int ehciDataTransfer(struct usbHostController *hc, struct usbTransfer *tr
 			break;
 		if (T_HasElapsed(start, transfer->timeoutUsecs)) {
 			dcache_invalidate(&sched->qh, sizeof(sched->qh));
-			log_printf(
+			log_printf(LOG_ERROR,
 				"bus %u bulk %s timeout: qTD %08x, overlay %08x\r\n",
 				hc->bus, input ? "IN" : "OUT", qtdToken, npll_le32_to_cpu(sched->qh.overlayToken)
 			);
@@ -1570,7 +1570,7 @@ static int ohciOneDataTransfer(struct usbHostController *hc, struct usbTransfer 
 	dcache_invalidate(&sched->ed, sizeof(sched->ed));
 	endpoint->toggle = (u8)!!(npll_le32_to_cpu(sched->ed.head) & OHCI_ED_HEAD_CARRY);
 	if (cc) {
-		log_printf("bus %u OHCI endpoint %02x condition code %u\r\n",
+		log_printf(LOG_ERROR, "bus %u OHCI endpoint %02x condition code %u\r\n",
 			hc->bus, endpoint->address, cc);
 		ohciSetStatus(transfer, cc);
 		return 0;

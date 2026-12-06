@@ -164,7 +164,7 @@ static int parseConfiguration(struct usbDevice *dev, u16 totalLength) {
 	config = (struct usbConfigurationDescriptor *)dev->configurationData;
 	if (config->length < sizeof(*config) || config->descriptorType != USB_DT_CONFIGURATION ||
 	    npll_le16_to_cpu(config->totalLength) != totalLength || !config->configurationValue) {
-		log_printf("bus %u address %u: bad config header %u/%u/%u/%u expected %u\r\n",
+		log_printf(LOG_ERROR, "bus %u address %u: bad config header %u/%u/%u/%u expected %u\r\n",
 			dev->hc->bus, dev->address, config->length, config->descriptorType,
 			npll_le16_to_cpu(config->totalLength), config->configurationValue,
 			totalLength);
@@ -175,14 +175,14 @@ static int parseConfiguration(struct usbDevice *dev, u16 totalLength) {
 	offset = config->length;
 	while (offset < totalLength) {
 		if ((u16)(totalLength - offset) < sizeof(*header)) {
-			log_printf("bus %u address %u: descriptor tail at %u/%u\r\n",
+			log_printf(LOG_VERBOSE, "bus %u address %u: descriptor tail at %u/%u\r\n",
 				dev->hc->bus, dev->address, offset, totalLength);
 			return -EIO;
 		}
 
 		header = (struct usbDescriptorHeader *)(dev->configurationData + offset);
 		if (header->length < sizeof(*header) || header->length > (u16)(totalLength - offset)) {
-			log_printf("bus %u address %u: bad descriptor at %u: %u/%u, remain %u\r\n",
+			log_printf(LOG_ERROR, "bus %u address %u: bad descriptor at %u: %u/%u, remain %u\r\n",
 				dev->hc->bus, dev->address, offset, header->length,
 				header->descriptorType, totalLength - offset);
 			return -EIO;
@@ -192,7 +192,7 @@ static int parseConfiguration(struct usbDevice *dev, u16 totalLength) {
 
 		if (header->descriptorType == USB_DT_INTERFACE) {
 			if (header->length < sizeof(*interfaceDesc)) {
-				log_printf("bus %u address %u: short interface at %u: %u\r\n",
+				log_printf(LOG_VERBOSE, "bus %u address %u: short interface at %u: %u\r\n",
 					dev->hc->bus, dev->address, offset, header->length);
 				return -EIO;
 			}
@@ -209,7 +209,7 @@ static int parseConfiguration(struct usbDevice *dev, u16 totalLength) {
 			 */
 			if (!interfaceDesc->alternateSetting) {
 				if (dev->numInterfaces >= USB_MAX_INTERFACES) {
-					log_printf("bus %u address %u: more than %u interfaces\r\n",
+					log_printf(LOG_VERBOSE, "bus %u address %u: more than %u interfaces\r\n",
 						dev->hc->bus, dev->address, USB_MAX_INTERFACES);
 					return -ENOSPC;
 				}
@@ -223,13 +223,13 @@ static int parseConfiguration(struct usbDevice *dev, u16 totalLength) {
 		}
 		else if (header->descriptorType == USB_DT_ENDPOINT && current) {
 			if (header->length < sizeof(*endpointDesc)) {
-				log_printf("bus %u address %u: short endpoint at %u: %u\r\n",
+				log_printf(LOG_VERBOSE, "bus %u address %u: short endpoint at %u: %u\r\n",
 					dev->hc->bus, dev->address, offset, header->length);
 				return -EIO;
 			}
 
 			if (current->numEndpoints >= USB_MAX_ENDPOINTS) {
-				log_printf("bus %u address %u interface %u: more than %u endpoints\r\n",
+				log_printf(LOG_VERBOSE, "bus %u address %u interface %u: more than %u endpoints\r\n",
 					dev->hc->bus, dev->address,
 					current->descriptor.interfaceNumber, USB_MAX_ENDPOINTS);
 				return -ENOSPC;
@@ -308,7 +308,7 @@ static int configureDevice(struct usbDevice *dev) {
 
 	ret = parseConfiguration(dev, totalLength);
 	if (ret) {
-		log_printf("bus %u address %u: configuration descriptor rejected: %d\r\n", dev->hc->bus, dev->address, ret);
+		log_printf(LOG_ERROR, "bus %u address %u: configuration descriptor rejected: %d\r\n", dev->hc->bus, dev->address, ret);
 		return ret;
 	}
 
@@ -317,7 +317,7 @@ static int configureDevice(struct usbDevice *dev) {
 		USB_DEFAULT_TIMEOUT_US
 	);
 	if (ret < 0) {
-		log_printf("bus %u address %u: SET_CONFIGURATION %u failed: %d\r\n", dev->hc->bus, dev->address, dev->configuration, ret);
+		log_printf(LOG_ERROR, "bus %u address %u: SET_CONFIGURATION %u failed: %d\r\n", dev->hc->bus, dev->address, dev->configuration, ret);
 		return ret;
 	}
 	for (i = 0; i < dev->numInterfaces; i++)
@@ -367,7 +367,7 @@ static int enumerateDevice(struct usbHostController *hc, struct usbDevice *paren
 	    dev->descriptor.descriptorType != USB_DT_DEVICE ||
 	    (dev->descriptor.maxPacketSize0 != 8 && dev->descriptor.maxPacketSize0 != 16 &&
 	     dev->descriptor.maxPacketSize0 != 32 && dev->descriptor.maxPacketSize0 != 64)) {
-		log_printf("bus %u port %u: descriptor-8 failed: %d (%u/%u/%u)\r\n",
+		log_printf(LOG_ERROR, "bus %u port %u: descriptor-8 failed: %d (%u/%u/%u)\r\n",
 			hc->bus, port + 1, ret, dev->descriptor.length,
 			dev->descriptor.descriptorType, dev->descriptor.maxPacketSize0);
 
@@ -383,7 +383,7 @@ static int enumerateDevice(struct usbHostController *hc, struct usbDevice *paren
 
 	ret = USB_ControlTransfer(dev, USB_DIR_OUT | USB_TYPE_STANDARD | USB_RECIP_DEVICE, USB_REQ_SET_ADDRESS, address, 0, NULL, 0, USB_DEFAULT_TIMEOUT_US);
 	if (ret < 0) {
-		log_printf("bus %u port %u: SET_ADDRESS %u failed: %d\r\n", hc->bus, port + 1, address, ret);
+		log_printf(LOG_ERROR, "bus %u port %u: SET_ADDRESS %u failed: %d\r\n", hc->bus, port + 1, address, ret);
 		goto fail;
 	}
 
@@ -402,7 +402,7 @@ static int enumerateDevice(struct usbHostController *hc, struct usbDevice *paren
 	if (ret != (int)sizeof(dev->descriptor) ||
 	    dev->descriptor.length != sizeof(dev->descriptor) ||
 	    dev->descriptor.descriptorType != USB_DT_DEVICE) {
-		log_printf("bus %u address %u: full device descriptor failed: ret %d, length %u, type %u\r\n",
+		log_printf(LOG_ERROR, "bus %u address %u: full device descriptor failed: ret %d, length %u, type %u\r\n",
 			hc->bus, dev->address, ret, dev->descriptor.length, dev->descriptor.descriptorType
 		);
 		ret = ret < 0 ? ret : -EIO;
@@ -413,7 +413,7 @@ static int enumerateDevice(struct usbHostController *hc, struct usbDevice *paren
 	dev->descriptor.vendorId = npll_le16_to_cpu(dev->descriptor.vendorId);
 	dev->descriptor.productId = npll_le16_to_cpu(dev->descriptor.productId);
 	dev->descriptor.deviceVersion = npll_le16_to_cpu(dev->descriptor.deviceVersion);
-	log_printf("bus %u address %u: device %04x:%04x, USB %x.%02x\r\n",
+	log_printf(LOG_INFO, "bus %u address %u: device %04x:%04x, USB %x.%02x\r\n",
 		hc->bus, dev->address, dev->descriptor.vendorId, dev->descriptor.productId,
 		dev->descriptor.usbVersion >> 8, dev->descriptor.usbVersion & 0xffu
 	);
@@ -570,7 +570,7 @@ static void bindInterface(struct usbInterface *intf) {
 		if (!ret)
 			intf->driver = best;
 		else
-			log_printf("bus %u address %u interface %u: %s probe failed: %d\r\n",
+			log_printf(LOG_ERROR, "bus %u address %u interface %u: %s probe failed: %d\r\n",
 				intf->device->hc->bus, intf->device->address,
 				intf->descriptor.interfaceNumber, best->name, ret);
 	}
@@ -806,7 +806,7 @@ void USB_Start(void) {
 			dbg_printf("started bus %u (%s), %u root ports\r\n", hc->bus, hc->name, hc->numPorts);
 		}
 		else
-			log_printf("failed to start bus %u (%s)\r\n", hc->bus, hc->name);
+			log_printf(LOG_ERROR, "failed to start bus %u (%s)\r\n", hc->bus, hc->name);
 	}
 
 	T_QueueRepeatingEvent(USB_POLL_PERIOD_US, pollEvent, NULL);
@@ -859,7 +859,7 @@ void USB_Poll(void) {
 				hc->connectedPorts &= (u16)~portBit;
 				disconnectDevice(hc->rootDevices[port]);
 				hc->rootDevices[port] = NULL;
-				log_printf("bus %u port %u disconnected\r\n", hc->bus, port + 1);
+				log_printf(LOG_INFO, "bus %u port %u disconnected\r\n", hc->bus, port + 1);
 				goto acknowledge;
 			}
 
@@ -881,21 +881,21 @@ void USB_Poll(void) {
 				goto acknowledge;
 			}
 			if (ret) {
-				log_printf("bus %u port %u reset failed: %d\r\n", hc->bus, port + 1, ret);
+				log_printf(LOG_ERROR, "bus %u port %u reset failed: %d\r\n", hc->bus, port + 1, ret);
 				goto acknowledge;
 			}
 
 			/* USB 2.0 reset recovery (TRSTRCY) before address-zero traffic. */
 			msleep(10);
 			hc->connectedPorts |= portBit;
-			log_printf("bus %u port %u connected (%s speed)\r\n", hc->bus,
+			log_printf(LOG_INFO, "bus %u port %u connected (%s speed)\r\n", hc->bus,
 				port + 1, speed == USB_SPEED_HIGH ? "high" :
 				speed == USB_SPEED_LOW ? "low" : "full"
 			);
 
 			ret = enumerateDevice(hc, NULL, port, speed, &hc->rootDevices[port]);
 			if (ret)
-				log_printf("bus %u port %u enumeration failed: %d\r\n",
+				log_printf(LOG_ERROR, "bus %u port %u enumeration failed: %d\r\n",
 					hc->bus, port + 1, ret);
 
 acknowledge:
