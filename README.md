@@ -117,6 +117,7 @@ For info about the dedicated NPLL config format, see `CONFIG_FORMAT.txt`.
   - [x] linux-loader
   - [ ] NDEV Boot Program
   - [x] Priiloader
+  - [ ] LetterBomb
 - `npll_phys.elf` - NPLL with physical LMA and VMA, physical entrypoint
   - [x] Swiss
   - [x] HBC
@@ -124,6 +125,7 @@ For info about the dedicated NPLL config format, see `CONFIG_FORMAT.txt`.
   - [x] linux-loader
   - [ ] NDEV Boot Program
   - [x] Priiloader
+  - [ ] LetterBomb
 - `npll_virt.elf` - NPLL with virtual LMA and VMA, virtual entrypoint
   - [x] Swiss
   - [x] HBC
@@ -131,6 +133,7 @@ For info about the dedicated NPLL config format, see `CONFIG_FORMAT.txt`.
   - [ ] linux-loader
   - [x] NDEV Boot Program
   - [x] Priiloader
+  - [x] LetterBomb
 - `npll_virt_physentry.elf` - NPLL with virtual LMA and VMA, physical entrypoint
   - [x] Swiss
   - [x] HBC
@@ -138,6 +141,7 @@ For info about the dedicated NPLL config format, see `CONFIG_FORMAT.txt`.
   - [ ] linux-loader
   - [ ] NDEV Boot Program
   - [x] Priiloader
+  - [ ] LetterBomb
 - `npll.dol` - NPLL with physical load addresses, physical entrypoint
   - [x] Swiss
   - [ ] HBC
@@ -163,4 +167,4 @@ For info about the dedicated NPLL config format, see `CONFIG_FORMAT.txt`.
 All code unless otherwise stated is Copyright (C) 2025-2026 Techflash and NPLL contributors.  See the relevant file for additional copyright information.  
 
 The image under `assets/hbc` is used under permission of [Tech64](https://github.com/tech64dd).
-It is licensed under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC-BY-NC-SA) License, Copyright (C) 2026 Tech64.  
+It is licensed under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC-BY-NC-SA) License, Copyright (C) 2026 Tech64.
