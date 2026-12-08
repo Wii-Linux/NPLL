@@ -70,6 +70,8 @@
 #define OPT_KEEP_FAN      BIT(2)
 /* keep VI out of reset while idle, so the AVE doesn't drive a signal */
 #define OPT_KEEP_VI       BIT(5)
+/* damage is what's being measured here, MINI must not panic over it */
+#define OPT_NO_VERIFY     BIT(6)
 
 struct speed {
 	u32 fxdiv;
@@ -578,7 +580,7 @@ static void suspend(u32 fxdiv, u32 mapPhys, struct suspendResult *res) {
 	holdMs = pickHoldMs();
 	args[1] = holdMs / 1000;
 	/* MINI has the LED while we're held, ask it to show the same */
-	args[2] = (holdMs % 1000) | (((ledOn ? OPT_LED_ON : 0) | OPT_KEEP_FAN | OPT_KEEP_VI) << 16);
+	args[2] = (holdMs % 1000) | (((ledOn ? OPT_LED_ON : 0) | OPT_KEEP_FAN | OPT_KEEP_VI | OPT_NO_VERIFY) << 16);
 	args[3] = (u32)(uintptr_t)virtToPhys((const void *)CPU_ResumeEntry);
 	args[4] = fxdiv;
 	args[5] = mapPhys;
