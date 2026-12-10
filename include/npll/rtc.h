@@ -173,6 +173,12 @@ struct rtcSRAM {
 #  define RTC_SRAM_FLAGS_VIDEO_MODE_MPAL  0x02u
 /* set = stereo, clear = mono */
 #define RTC_SRAM_FLAGS_SOUND_MODE  BIT(2)
+/* libogc2 ignores counter bias if this is clear https://github.com/extremscorner/libogc2/blob/39ddd7be7233ddd650fc8949950bb50be46caa97/libogc/system.c#L1648 */
+#define RTC_SRAM_FLAGS_BIAS_VALID  BIT(3)
+/* libogc2 sets this when setting the counter bias https://github.com/extremscorner/libogc2/blob/39ddd7be7233ddd650fc8949950bb50be46caa97/libogc/system.c#L1663 */
+#define RTC_SRAM_FLAGS_UNK_BIAS    BIT(5)
+/* libogc2 sets this during reboot https://github.com/extremscorner/libogc2/blob/39ddd7be7233ddd650fc8949950bb50be46caa97/libogc/system.c#L1078 */
+#define RTC_SRAM_FLAGS_UNK_REBOOT  BIT(6)
 /* set = progressive, clear = interlaced */
 #define RTC_SRAM_FLAGS_PROGRESSIVE BIT(7)
 
