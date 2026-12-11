@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <app version="1">
 	<name>NPLL</name>
-	<version>v0.6</version>
+	<version>v0.7</version>
 	<release_date>20260407000000</release_date>
 	<coder>Techflash</coder>
 	<short_description>Nintendo PowerPC Linux Loader</short_description>
