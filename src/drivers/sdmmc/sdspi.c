@@ -147,7 +147,7 @@ static int sdspiWaitDataToken(struct sdspiHost *host) {
 static int sdspiCommandRaw(struct sdspiHost *host, u8 cmd, u32 arg, u8 crc, u8 *resp, size_t respLen) {
 	u8 pkt[6];
 	u8 r1;
-	uint tries;
+	uint tries, i;
 
 	pkt[0] = 0x40u | cmd;
 	pkt[1] = (u8)(arg >> 24);
@@ -159,7 +159,7 @@ static int sdspiCommandRaw(struct sdspiHost *host, u8 cmd, u32 arg, u8 crc, u8 *
 	if (cmd != MMC_STOP_TRANSMISSION) {
 		sdspiDeselect(host);
 		sdspiSelect(host);
-		for (uint i = 0; i < 10; i++)
+		for (i = 0; i < 10; i++)
 			(void)sdspiRecvByte(host);
 		if (cmd != MMC_GO_IDLE_STATE &&
 		    sdspiWaitReady(host, SDSPI_TIMEOUT_READY_US))
@@ -197,10 +197,11 @@ static void sdspiIdleClocks(struct sdspiHost *host, uint bytes) {
 	sdspiDeselect(host);
 }
 
-static void sdspiRecoverBus(struct sdspiHost *host)
-{
+static void sdspiRecoverBus(struct sdspiHost *host) {
+	uint i;
+
 	sdspiSelect(host);
-	for (uint i = 0; i < 32; i++) {
+	for (i = 0; i < 32; i++) {
 		if (sdspiRecvByte(host) == 0xff)
 			break;
 	}
