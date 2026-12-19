@@ -109,7 +109,7 @@
 /* Flipper Registers */
 #define PI_INTSR             _FLIPPER_PI_REG(0x00)
 #define PI_INTMR             _FLIPPER_PI_REG(0x04)
-#  define PI_IRQDEV_GX_ERR       BIT(0)
+#  define PI_IRQDEV_PI_ERR       BIT(0)
 #  define PI_IRQDEV_RSW          BIT(1)
 #  define PI_IRQDEV_DI           BIT(2)
 #  define PI_IRQDEV_SI           BIT(3)
