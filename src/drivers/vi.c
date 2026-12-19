@@ -1029,6 +1029,12 @@ static u32 makeYUV(rgb c1, rgb c2) {
 	cb = (((-44 * r) - (87  * g) + (131 * b)) / 256) + 128;
 	cr = (((131 * r) - (110 * g) - (21  * b)) / 256) + 128;
 
+	/* the coefficients can overshoot (e.g. pure red gives cr = 258), which would corrupt the neighboring byte */
+	if (cb > 255) cb = 255;
+	if (cb < 0) cb = 0;
+	if (cr > 255) cr = 255;
+	if (cr < 0) cr = 0;
+
 	/* pack into YUYV */
 	return ((u32)y1 << 24) | ((u32)cb << 16) | ((u32)y2 << 8) | (u32)cr;
 }
