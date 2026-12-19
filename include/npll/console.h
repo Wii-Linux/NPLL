@@ -274,6 +274,16 @@ extern void H_PrepareForExecEntry(void);
 
 extern void (*H_PreEntryHook)(void);
 extern bool H_PreEntryMEM1;
+/* the builds of MINI we carry, see the MINI_VARIANTS in the Makefile */
+enum miniVariant {
+	MINI_VARIANT_BOOT,   /* SD, NAND, ELF loading: what we load when something wants 'minisd' */
+	MINI_VARIANT_SELF,   /* power management only: what we run under */
+	MINI_VARIANT_LINUX   /* power management and logs: what stays resident under everything else */
+};
+/* copies a variant into a MEM2 pool allocation, for H_WiiJumpMINI() later */
+extern void *H_WiiStageMINI(enum miniVariant variant);
+/* hot-reloads MINI from a staged image, true once the new one is up (doesn't re-init our IPC state) */
+extern bool H_WiiJumpMINI(void *image);
 extern void H_WiiReloadIOS(u32 iosVer);
 extern int H_WiiPreloadIOS(u32 iosVer);
 extern int H_WiiPreloadChannel(u32 titleHi, u32 titleLo, u32 *iosVer);

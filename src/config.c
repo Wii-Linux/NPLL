@@ -1226,6 +1226,8 @@ static int npllEnsureFS(const struct npllOrigin *origin, char *pathspec, const c
  */
 static u32 preEntryIOSVer;
 static bool preEntryMINISD;
+/* a MINI to replace ours with, the 'boot' build for 'minisd', else the 'linux' build; NULL to leave ours be */
+static void *preEntryMINI;
 static bool preEntryLibogcMem;
 
 static void preEntryHook(void) {
@@ -1233,6 +1235,20 @@ static void preEntryHook(void) {
 
 	if (preEntryIOSVer)
 		H_WiiReloadIOS(preEntryIOSVer);
+	if (preEntryMINI) {
+		if (!H_WiiJumpMINI(preEntryMINI)) {
+			log_puts(LOG_ERROR, "Replacement MINI never signalled ready");
+			preEntryMINISD = false;
+		}
+		/* we need to ask it for things, so sync back up with it */
+		else if (preEntryMINISD) {
+			err = MINI_Init();
+			if (err != MINI_OK) {
+				log_printf(LOG_ERROR, "MINI_Init after reload failed: %d\r\n", err);
+				preEntryMINISD = false;
+			}
+		}
+	}
 	if (preEntryMINISD) {
 		err = MINI_IPCPost(IPC_MINI_CODE_SDHC_DISCOVER, 0, 0);
 		if (err != MINI_OK)
@@ -1252,6 +1268,7 @@ static void preEntryHook(void) {
 static void installPreEntryHook(struct npllEntry *ne) {
 	preEntryIOSVer = 0;
 	preEntryMINISD = false;
+	preEntryMINI = NULL;
 	H_PreEntryMEM1 = H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII &&
 	                 (ne->type == NPLL_TYPE_GENERIC || ne->type == NPLL_TYPE_GENERIC_DOL) &&
 	                 (ne->mods & NPLL_MOD_IOS) && ne->ios;
@@ -1267,7 +1284,11 @@ static void installPreEntryHook(struct npllEntry *ne) {
 	if (ne->mods & NPLL_MOD_MINI_SD)
 		preEntryMINISD = true;
 
-	if (preEntryIOSVer || preEntryMINISD)
+	/* reloading IOS replaces MINI anyways, otherwise MINI stays loaded, so give it the build that suits */
+	if (!(ne->mods & NPLL_MOD_IOS) && MINI_ValidInfoHdr() == MINI_OK)
+		preEntryMINI = H_WiiStageMINI(preEntryMINISD ? MINI_VARIANT_BOOT : MINI_VARIANT_LINUX);
+
+	if (preEntryIOSVer || preEntryMINISD || preEntryMINI)
 		H_PreEntryHook = preEntryHook;
 }
 

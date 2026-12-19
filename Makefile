@@ -161,7 +161,7 @@ SOURCE  += cpu_asm.S exception_entry.S irq_asm.S thread_asm.S cpu.c exception.c 
 SOURCE  += allocator.c timer.c panic.c drivers.c i2c.c usb.c output.c main.c menu.c sysinfo.c tools.c video.c input.c elf.c elf_asm.S linux.c dol.c log.c cleanup.c config.c wiimote_pairing.c wii_configs.c
 SOURCE  += block.c partition.c fs.c iostats.c
 # libc, compiler support, etc
-SOURCE  += libc/printf.c libc/output.c libc/string.c libc/ctype.c libc/stdlib.c libc/string_asm.S libc/cc-runtime.c stack_protector.c font.c armboot_bin.c
+SOURCE  += libc/printf.c libc/output.c libc/string.c libc/ctype.c libc/stdlib.c libc/string_asm.S libc/cc-runtime.c stack_protector.c font.c armboot_boot_bin.c armboot_self_bin.c armboot_linux_bin.c
 # Bus drivers
 SOURCE  += drivers/exi.c drivers/rtc.c drivers/hollywood_gpio_i2c.c drivers/bollywood_i2c.c drivers/usb_hcd.c drivers/usb_hub.c
 # Video / Output drivers
@@ -216,6 +216,8 @@ LWEXT4_SRCS := $(patsubst %.c,external/lwext4/src/%.c,$(LWEXT4_SRCS))
 OBJ     := $(patsubst %.S,build/%.o,$(patsubst %.c,build/%.o,$(SOURCE)))
 FAT_OBJ := $(patsubst %.c,build/%.o,$(FAT_SOURCE))
 FAT_COMBINED := build/fs/fat/fat.o
+
+all: bin/armboot.bin
 
 .PHONY: all clean libfdt_clean
 
@@ -334,22 +336,38 @@ build/memtrain/payload.bin: build/memtrain/payload.elf
 
 build/memtrain_blob.o: build/memtrain/payload.bin
 
+# The three MINI roles: 'boot' is what boots us (and what we load for 'minisd' entries), 'self' is what
+# we run under, and 'linux' is what stays resident under Linux and anything else which isn't 'minisd'.
+# Built side by side, so that each has its own build directory and output binary.
+MINI_VARIANTS := boot self linux
+MINI_SRCS := $(wildcard external/mini/*.c external/mini/*.h external/mini/*.S external/mini/fatfs/*.c external/mini/fatfs/*.h)
+
 # to make it bail if the user doesn't have MINI pulled
-external/mini/armboot.bin: external/mini/Makefile
-	$(HIDE)$(MAKE) -C external/mini FOR_NPLL=1 MAKEOVERRIDES="$(filter-out OBJCOPY=%,$(MAKEOVERRIDES))"
+build/mini/%.bin: external/mini/Makefile $(MINI_SRCS)
+	$(info $s  MINI $*)
+	$(HIDE)mkdir -p $(@D)
+	$(HIDE)$(MAKE) -C external/mini FOR_NPLL=$* BUILDDIR=$(abspath build/mini/$*) ARMBOOT_BIN=$(abspath $@) MAKEOVERRIDES="$(filter-out OBJCOPY=%,$(MAKEOVERRIDES))"
+
+# the ones that only feed bin2c would get deleted as intermediates, and then be rebuilt every time
+.SECONDARY: $(MINI_VARIANTS:%=build/mini/%.bin)
+
+# what gets installed as MINI's armboot.bin, we assume that it's what's booting us
+bin/armboot.bin: build/mini/boot.bin
+	$(info $s  CP $@)
+	$(HIDE)mkdir -p $(@D)
+	$(HIDE)cp $< $@
 
 external/dol-tools/bin/dol-info: external/dol-tools/Makefile
 	$(HIDE)$(MAKE) -C external/dol-tools dol-info CC="$(HOSTCC)" LDFLAGS="$(HOSTLDFLAGS)"
 external/dol-tools/bin/dol-patch: external/dol-tools/Makefile
 	$(HIDE)$(MAKE) -C external/dol-tools dol-patch CC="$(HOSTCC)" LDFLAGS="$(HOSTLDFLAGS)"
 
-src/armboot_bin.c: util/bin2c external/mini/armboot.bin
+src/armboot_%_bin.c: util/bin2c build/mini/%.bin
 	$(info $s  BIN2C $@)
-	$(HIDE)util/bin2c
+	$(HIDE)util/bin2c $* build/mini/$*.bin
 
-# not quite true but close enough
-src/armboot_bin.h: src/armboot_bin.c
-src/wii/init.c: src/armboot_bin.h
+# the headers come out with the sources
+src/wii/init.c: $(MINI_VARIANTS:%=src/armboot_%_bin.c)
 
 util/bin2c: util/bin2c.c
 	$(HIDE)mkdir -p $(@D)

@@ -40,7 +40,9 @@
 #include <npll/utils.h>
 #include <npll/video.h>
 #include <npll/wiimote.h>
-#include "../armboot_bin.h"
+#include "../armboot_boot_bin.h"
+#include "../armboot_self_bin.h"
+#include "../armboot_linux_bin.h"
 #include "../fs/sffs.h"
 #include "ios_ipc.h"
 #include "ios_es.h"
@@ -58,7 +60,7 @@ extern int IOS_DevShaExploit(void);
 #define MINI_READY_PTR (*(vu32 *)(MEM1_UNCACHED_BASE + 0xfffff8))
 /* 'MRDY' */
 #define MINI_READY_MAGIC 0x4d524459
-/* the MINI that booted us may not be our build, so don't wait long for it */
+/* we assume the MINI that booted us is our 'boot' build, but it may not be, so don't wait long for it */
 #define MINI_READY_TIMEOUT_FIRST_US (500 * 1000)
 /* the reloaded MINI is always our build, so it has to show up */
 #define MINI_READY_TIMEOUT_RELOAD_US (3 * 1000 * 1000)
@@ -148,6 +150,48 @@ static bool waitMiniReady(u32 timeoutUs) {
 	return true;
 }
 
+void *H_WiiStageMINI(enum miniVariant variant) {
+	const u8 *data;
+	uint size;
+	void *buf;
+
+	switch (variant) {
+	case MINI_VARIANT_BOOT:
+		data = __mini_boot_bin_data;
+		size = (uint)__mini_boot_bin_size;
+		break;
+	case MINI_VARIANT_SELF:
+		data = __mini_self_bin_data;
+		size = (uint)__mini_self_bin_size;
+		break;
+	case MINI_VARIANT_LINUX:
+		data = __mini_linux_bin_data;
+		size = (uint)__mini_linux_bin_size;
+		break;
+	default:
+		panic("H_WiiStageMINI: bad variant");
+	}
+
+	buf = M_PoolAlloc(POOL_MEM2, size, 32);
+	memcpy(buf, data, size);
+	dcache_flush(buf, size);
+	return buf;
+}
+
+bool H_WiiJumpMINI(void *image) {
+	const u32 *hdr = image;
+
+	/* tell MINI to pretty please not reset us kthxbye */
+	MINI_BOOT_MAGIC_PTR = MINI_NO_RESET_MAGIC;
+
+	/* clear the IPC infohdr so we can keep track of when the new MINI has reloaded */
+	*(u32 *)(MEM2_UNCACHED_BASE + MEM2_SIZE_WII - 4) = 0;
+	MINI_READY_PTR = 0;
+	MINI_IPCPost(IPC_MINI_CODE_JUMP, 0, 1, virtToPhys(image) + hdr[0]);
+
+	return waitMiniReady(MINI_READY_TIMEOUT_RELOAD_US);
+}
+
 static void armbootnow(void) {
 	u32 srnprot, trampoline_pointer, trampoline_addr;
 	vu32 *sram, *armbuf;
@@ -182,8 +226,8 @@ static void armbootnow(void) {
 	armbuf = (vu32 *)(MEM2_CACHED_BASE + 0x01000000);
 
 	/* copy it into MEM2 */
-	memcpy((void *)armbuf, __mini_armboot_bin_data, (uint)__mini_armboot_bin_size);
-	dcache_flush((void *)armbuf, (uint)__mini_armboot_bin_size);
+	memcpy((void *)armbuf, __mini_self_bin_data, (uint)__mini_self_bin_size);
+	dcache_flush((void *)armbuf, (uint)__mini_self_bin_size);
 
 	/* find the "mov pc, r0" trampoline used to launch a new IOS image */
 	trampoline_addr = 0;
@@ -1125,19 +1169,11 @@ void __attribute__((noreturn)) H_InitWii(void) {
 
 			/* load _our_ copy of MINI into scratch MEM2 */
 			armbuf = (vu32 *)(MEM2_CACHED_BASE + 0x01000000);
-			memcpy((void *)armbuf, __mini_armboot_bin_data, (uint)__mini_armboot_bin_size);
-			dcache_flush((void *)armbuf, (uint)__mini_armboot_bin_size);
+			memcpy((void *)armbuf, __mini_self_bin_data, (uint)__mini_self_bin_size);
+			dcache_flush((void *)armbuf, (uint)__mini_self_bin_size);
 
-			/* tell MINI to pretty please not reset us kthxbye */
-			MINI_BOOT_MAGIC_PTR = MINI_NO_RESET_MAGIC;
-
-			/* clear the IPC infohdr so we can keep track of when the new MINI has reloaded */
-			*(u32 *)(MEM2_UNCACHED_BASE + MEM2_SIZE_WII - 4) = 0;
-			MINI_READY_PTR = 0;
-			MINI_IPCPost(IPC_MINI_CODE_JUMP, 0, 1, virtToPhys(armbuf) + armbuf[0]);
-
-			/* this is our build, so it must signal ready; wait so our logs don't overlap */
-			if (!waitMiniReady(MINI_READY_TIMEOUT_RELOAD_US))
+			/* this is our build, so it must signal ready; waiting makes sure our logs don't overlap */
+			if (!H_WiiJumpMINI((void *)armbuf))
 				panic("Wii: reloaded MINI never signalled ready");
 
 			SET_SFLAG(SFLAG_MINI_INIT, false);
