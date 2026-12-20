@@ -48,8 +48,18 @@ static REGISTER_DRIVER(nandDrv);
 #define NAND_PAGE_SIZE 2048
 #define NAND_SIZE (512 * 1024 * 1024)
 
-#define NAND_BANK_SLCCMPT 1
-#define NAND_BANK_SLC     2
+#define NAND_BANK_DIV2    BIT(0)
+#define NAND_BANK_DEVSEL  BIT(1)
+#define NAND_BANK_FL_4    BIT(2) /* set by bsp:fla for revisions after latte A2X */
+
+/*
+ * FIXME: Wii IOS always sets the DIV2 bit, and linux-loader always set this
+ * when accessing SLCCMPT, and cleared it when accessing the main SLC.
+ * This is somewhat suspicious, as this is a timing configuration bit, not
+ * a bank selection bit.
+ */
+#define NAND_BANK_SLCCMPT (0u | NAND_BANK_DIV2)
+#define NAND_BANK_SLC     NAND_BANK_DEVSEL
 
 /* NAND Commands */
 #define NAND_CMD_RESET      0xff
@@ -79,9 +89,6 @@ static REGISTER_DRIVER(nandDrv);
 #define NAND_CONFIG_MAGIC_WIIU_NORM 0x550f1effu
 /* magic value from MINI */
 #define NAND_CONFIG_MAGIC_WII 0x4b3e0e7fu
-
-/* NAND_BANK bits */
-#define NAND_BANK_FL_4 0x00000004u /* set by bsp:fla for revisions after latte A2X */
 
 struct nandRegs {
 	vu32 ctrl;
@@ -371,7 +378,7 @@ static int nandResetWiiU(void) {
 		regs->config = NAND_CONFIG_MAGIC_WIIU_INIT | NAND_CONFIG_ENABLE;
 
 		regs->bank = NAND_BANK_FL_4 | /* ??? */
-			(i ? 3 : 1); /* ??? */
+			(i ? NAND_BANK_DEVSEL | NAND_BANK_DIV2 : NAND_BANK_DIV2);
 
 		ret = nandSendCommand(NAND_CMD_RESET, 0, NAND_CTRL_WAIT, 0);
 		if (ret)
