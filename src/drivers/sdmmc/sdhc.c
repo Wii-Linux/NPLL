@@ -15,6 +15,7 @@
 #include <npll/allocator.h>
 #include <npll/cache.h>
 #include <npll/drivers/sdio.h>
+#include <npll/hollywood/ahb.h>
 #include <npll/iostats.h>
 #include <npll/irq.h>
 #include <npll/revle.h>
@@ -270,6 +271,11 @@ static inline bool cmd_dma_reads_memory(struct sdhc *host, struct mmc_cmd *cmd)
 	       cmd->index == MMC_READ_MULTIPLE_BLOCK;
 }
 
+static inline enum ahbClient sdhc_ahb_client(struct sdhc *host)
+{
+	return (void *)host->base == (void *)HOLLYWOOD_SDHC1_BASE ? AHB_SDHC1 : AHB_SDHC0;
+}
+
 static inline int UNUSED cap_sdma_supported(struct sdhc *host)
 {
 	u32 v;
@@ -401,6 +407,8 @@ static int sdhc_next_cmd(sdhc_dev_t host)
 			mix_ctrl |= MIX_CTRL_DMAEN;
 			/* Set DMA address */
 			writel(cmd->data->pbuf, host->base + DS_ADDR);
+			if (!(mix_ctrl & MIX_CTRL_DTDSEL))
+				AHB_FlushTo(sdhc_ahb_client(host));
 		}
 		/* Record the number of blocks to be sent */
 		host->blocks_remaining = cmd->data->blocks;
@@ -674,6 +682,7 @@ check_again:
 		/* PIO writes through vbuf and must not be invalidated here. */
 		if (cmd->complete > 0 && cmd_dma_reads_memory(host, cmd)) {
 			size_t len = (size_t)cmd->data->block_size * cmd->data->blocks;
+			AHB_FlushFrom(sdhc_ahb_client(host));
 			dcache_invalidate(cmd->data->vbuf, len);
 		}
 
