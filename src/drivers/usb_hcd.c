@@ -13,6 +13,7 @@
 #include <npll/cache.h>
 #include <npll/console.h>
 #include <npll/drivers.h>
+#include <npll/hollywood/ahb.h>
 #include <npll/hollywood/ehci.h>
 #include <npll/hollywood/ohci.h>
 #include <npll/log.h>
@@ -220,6 +221,23 @@ _Static_assert((__builtin_offsetof(struct ehciSchedule, setup) & 31u) == 0,
 _Static_assert((__builtin_offsetof(struct ohciSchedule, setup) & 31u) == 0,
 	"OHCI setup packet must be 32-byte aligned");
 
+/*
+ * Which controller a structure is for doesn't matter here: flushing the AHB
+ * buffers of all of them is cheap.  The OHCIs share a write buffer flush.
+ */
+static void hcdFlush(const void *ptr, size_t len) {
+	dcache_flush(ptr, len);
+	AHB_FlushTo(AHB_EHCI);
+	AHB_FlushTo(AHB_OHCI0);
+	AHB_FlushTo(AHB_OHCI1);
+}
+
+static void hcdInvalidate(void *ptr, size_t len) {
+	AHB_FlushFrom(AHB_EHCI);
+	AHB_FlushFrom(AHB_OHCI0);
+	dcache_invalidate(ptr, len);
+}
+
 static u32 ehciPhys(const void *ptr);
 
 static REGISTER_DRIVER(usbHCDDriver);
@@ -260,9 +278,9 @@ static void hcdInterrupt(enum irqDev dev) {
 		else {
 			status = OHCI_Read32(hc->mmioBase, OHCI_INTR_STATUS);
 			if ((status & OHCI_INTR_STATUS_WDH) && priv->hcca) {
-				dcache_invalidate(&priv->hcca->doneHead, sizeof(priv->hcca->doneHead));
+				hcdInvalidate(&priv->hcca->doneHead, sizeof(priv->hcca->doneHead));
 				priv->hcca->doneHead = 0;
-				dcache_flush(&priv->hcca->doneHead, sizeof(priv->hcca->doneHead));
+				hcdFlush(&priv->hcca->doneHead, sizeof(priv->hcca->doneHead));
 			}
 
 			OHCI_Write32(hc->mmioBase, OHCI_INTR_STATUS, status);
@@ -341,7 +359,7 @@ static int ehciStart(struct usbHostController *hc) {
 	priv->periodicList = M_PoolAlloc(POOL_MEM2, 4096, 4096);
 	for (i = 0; i < 1024; i++)
 		priv->periodicList[i] = npll_cpu_to_le32(EHCI_LINK_TERMINATE);
-	dcache_flush(priv->periodicList, 4096);
+	hcdFlush(priv->periodicList, 4096);
 
 	if (hc->mmioBase == HOLLYWOOD_EHCI0_BASE)
 		EHCI_Write32(HOLLYWOOD_EHCI0_BASE, HLWD_EHCI_CTL_OFF,
@@ -478,7 +496,7 @@ static int ohciStart(struct usbHostController *hc) {
 
 	priv->ohci = M_PoolAlloc(POOL_MEM2, sizeof(*priv->ohci), 32);
 	memset(priv->ohci, 0, sizeof(*priv->ohci));
-	dcache_flush(priv->hcca, sizeof(*priv->hcca));
+	hcdFlush(priv->hcca, sizeof(*priv->hcca));
 
 	OHCI_Write32(hc->mmioBase, OHCI_INTR_DISABLE, 0xffffffffu);
 	OHCI_Write32(hc->mmioBase, OHCI_COMMAND_STATUS, OHCI_CMD_RESET);
@@ -744,12 +762,12 @@ static int ehciControlTransfer(struct usbHostController *hc, struct usbTransfer 
 
 	if (transfer->length) {
 		if (input)
-			dcache_invalidate(transfer->data, transfer->length);
+			hcdInvalidate(transfer->data, transfer->length);
 		else
-			dcache_flush(transfer->data, transfer->length);
+			hcdFlush(transfer->data, transfer->length);
 	}
 
-	dcache_flush(sched, sizeof(*sched));
+	hcdFlush(sched, sizeof(*sched));
 	EHCI_WriteOp32(hc->mmioBase, EHCI_ASYNCLIST_OFF, qhPhys);
 
 	command = EHCI_ReadOp32(hc->mmioBase, EHCI_USBCMD_OFF);
@@ -770,7 +788,7 @@ static int ehciControlTransfer(struct usbHostController *hc, struct usbTransfer 
 		 * In particular, split transactions may leave it looking inactive
 		 * while the live qH overlay is still completing split phases.
 		 */
-		dcache_invalidate(&sched->qh, sizeof(sched->qh));
+		hcdInvalidate(&sched->qh, sizeof(sched->qh));
 		qtdToken = npll_le32_to_cpu(sched->qh.overlayToken);
 		overlayNext = npll_le32_to_cpu(sched->qh.overlayNext);
 		if (qtdToken & EHCI_QTD_ERROR) {
@@ -816,7 +834,7 @@ finished:
 
 	for (i = dataFirst; i < statusIndex; i++) {
 		qtd = &sched->qtd[i];
-		dcache_invalidate(qtd, sizeof(*qtd));
+		hcdInvalidate(qtd, sizeof(*qtd));
 
 		qtdToken = npll_le32_to_cpu(qtd->token);
 		chunk = ehciQtdCapacity(cursor, remaining);
@@ -840,9 +858,9 @@ finished:
 
 	transfer->actualLength = completed;
 	if (input && completed)
-		dcache_invalidate(transfer->data, completed);
+		hcdInvalidate(transfer->data, completed);
 
-	dcache_invalidate(&sched->qtd[statusIndex], sizeof(sched->qtd[statusIndex]));
+	hcdInvalidate(&sched->qtd[statusIndex], sizeof(sched->qtd[statusIndex]));
 
 	qtdToken = npll_le32_to_cpu(sched->qtd[statusIndex].token);
 	if (qtdToken & EHCI_QTD_ERROR) {
@@ -920,11 +938,11 @@ static int ehciDataTransfer(struct usbHostController *hc, struct usbTransfer *tr
 
 	if (transfer->length) {
 		if (input)
-			dcache_invalidate(transfer->data, transfer->length);
+			hcdInvalidate(transfer->data, transfer->length);
 		else
-			dcache_flush(transfer->data, transfer->length);
+			hcdFlush(transfer->data, transfer->length);
 	}
-	dcache_flush(sched, sizeof(*sched));
+	hcdFlush(sched, sizeof(*sched));
 	EHCI_WriteOp32(hc->mmioBase, EHCI_ASYNCLIST_OFF, qhPhys);
 	EHCI_WriteOp32(hc->mmioBase, EHCI_USBCMD_OFF, EHCI_ReadOp32(hc->mmioBase, EHCI_USBCMD_OFF) | EHCI_CMD_ASYNC);
 	if (!waitEHCI(hc, EHCI_USBSTS_OFF, EHCI_STS_ASYNC, true)) {
@@ -938,7 +956,7 @@ static int ehciDataTransfer(struct usbHostController *hc, struct usbTransfer *tr
 		sequence = ((struct hcdPrivate *)hc->priv)->irqSequence;
 		finished = true;
 		for (i = 0; i < count; i++) {
-			dcache_invalidate(&sched->qtd[i], sizeof(sched->qtd[i]));
+			hcdInvalidate(&sched->qtd[i], sizeof(sched->qtd[i]));
 			qtdToken = npll_le32_to_cpu(sched->qtd[i].token);
 
 			if (qtdToken & EHCI_QTD_ERROR)
@@ -960,7 +978,7 @@ static int ehciDataTransfer(struct usbHostController *hc, struct usbTransfer *tr
 		if (finished)
 			break;
 		if (T_HasElapsed(start, transfer->timeoutUsecs)) {
-			dcache_invalidate(&sched->qh, sizeof(sched->qh));
+			hcdInvalidate(&sched->qh, sizeof(sched->qh));
 			log_printf(LOG_ERROR,
 				"bus %u bulk %s timeout: qTD %08x, overlay %08x\r\n",
 				hc->bus, input ? "IN" : "OUT", qtdToken, npll_le32_to_cpu(sched->qh.overlayToken)
@@ -984,7 +1002,7 @@ dataFinished:
 
 	for (i = 0; i < count; i++) {
 		qtd = &sched->qtd[i];
-		dcache_invalidate(qtd, sizeof(*qtd));
+		hcdInvalidate(qtd, sizeof(*qtd));
 
 		qtdToken = npll_le32_to_cpu(qtd->token);
 		if (qtdToken & EHCI_QTD_ACTIVE)
@@ -1017,7 +1035,7 @@ dataFinished:
 	endpoint->toggle = (u8)toggle;
 
 	if (input && completed)
-		dcache_invalidate(transfer->data, completed);
+		hcdInvalidate(transfer->data, completed);
 
 	transfer->status = USB_TRANSFER_COMPLETE;
 	return 0;
@@ -1064,7 +1082,7 @@ static void ehciIntArmQtd(struct ehciIntEndpoint *ie) {
 
 	ehciBuildQTD(&sched->qtd, EHCI_LINK_TERMINATE, EHCI_LINK_TERMINATE,
 		token | EHCI_QTD_IOC, ie->buffer, ie->length);
-	dcache_flush(&sched->qtd, sizeof(sched->qtd));
+	hcdFlush(&sched->qtd, sizeof(sched->qtd));
 
 	/*
 	 * Re-point the (still linked, live) qH overlay at the fresh qTD.  The qTD
@@ -1078,7 +1096,7 @@ static void ehciIntArmQtd(struct ehciIntEndpoint *ie) {
 	sched->qh.overlayToken = 0;
 	sched->qh.overlayAlternate = npll_cpu_to_le32(EHCI_LINK_TERMINATE);
 	sched->qh.overlayNext = npll_cpu_to_le32(ehciPhys(&sched->qtd));
-	dcache_flush(&sched->qh, sizeof(sched->qh));
+	hcdFlush(&sched->qh, sizeof(sched->qh));
 }
 
 static void ehciIntRebuild(struct usbHostController *hc) {
@@ -1092,7 +1110,7 @@ static void ehciIntRebuild(struct usbHostController *hc) {
 		u32 link = ie->next ? (ehciPhys(&ie->next->sched->qh) | EHCI_LINK_QH)
 				    : EHCI_LINK_TERMINATE;
 		ie->sched->qh.horizontal = npll_cpu_to_le32(link);
-		dcache_flush(&ie->sched->qh, sizeof(ie->sched->qh));
+		hcdFlush(&ie->sched->qh, sizeof(ie->sched->qh));
 	}
 	if (priv->ehciInt)
 		head = ehciPhys(&priv->ehciInt->sched->qh) | EHCI_LINK_QH;
@@ -1105,7 +1123,7 @@ static void ehciIntRebuild(struct usbHostController *hc) {
 	 */
 	for (i = 0; i < 1024; i++)
 		priv->periodicList[i] = npll_cpu_to_le32(head);
-	dcache_flush(priv->periodicList, 4096);
+	hcdFlush(priv->periodicList, 4096);
 }
 
 static int ehciIntEnsurePeriodic(struct usbHostController *hc, bool on) {
@@ -1154,7 +1172,7 @@ static void ehciInterruptStop(struct usbHostController *hc, struct usbEndpoint *
 	/* let the controller finish any in-flight frame before freeing */
 	mdelay(2);
 
-	dcache_invalidate(ie->sched, sizeof(*ie->sched));
+	hcdInvalidate(ie->sched, sizeof(*ie->sched));
 	if (npll_le32_to_cpu(ie->sched->qh.current) == ehciPhys(&ie->sched->qtd))
 		ep->toggle = !!(npll_le32_to_cpu(ie->sched->qh.overlayToken) & EHCI_QTD_TOGGLE);
 	else
@@ -1228,7 +1246,7 @@ static int ehciInterruptPoll(struct usbHostController *hc, struct usbEndpoint *e
 		return -EINVAL;
 
 	sched = ie->sched;
-	dcache_invalidate(&sched->qtd, sizeof(sched->qtd));
+	hcdInvalidate(&sched->qtd, sizeof(sched->qtd));
 	token = npll_le32_to_cpu(sched->qtd.token);
 
 	if (token & EHCI_QTD_ACTIVE)
@@ -1247,7 +1265,7 @@ static int ehciInterruptPoll(struct usbHostController *hc, struct usbEndpoint *e
 	if (got > length)
 		got = length;
 	if (got) {
-		dcache_invalidate(ie->buffer, got);
+		hcdInvalidate(ie->buffer, got);
 		memcpy(data, ie->buffer, got);
 	}
 
@@ -1315,11 +1333,11 @@ static void ohciWaitFrames(struct usbHostController *hc, uint frames) {
 	u64 deadline = mftb();
 	u16 start;
 
-	dcache_invalidate(priv->hcca, sizeof(*priv->hcca));
+	hcdInvalidate(priv->hcca, sizeof(*priv->hcca));
 	start = npll_le16_to_cpu(priv->hcca->frameNumber);
 
 	do {
-		dcache_invalidate(priv->hcca, sizeof(*priv->hcca));
+		hcdInvalidate(priv->hcca, sizeof(*priv->hcca));
 		if ((u16)(npll_le16_to_cpu(priv->hcca->frameNumber) - start) >= frames)
 			return;
 		udelay(100);
@@ -1332,7 +1350,7 @@ static int ohciRunList(struct usbHostController *hc, struct ohciSchedule *sched,
 	uint i;
 	bool complete;
 
-	dcache_flush(sched, sizeof(*sched));
+	hcdFlush(sched, sizeof(*sched));
 	control = OHCI_Read32(hc->mmioBase, OHCI_CONTROL);
 	if (list == OHCI_LIST_CONTROL) {
 		OHCI_Write32(hc->mmioBase, OHCI_CONTROL_HEAD, ohciPhys(&sched->ed));
@@ -1350,7 +1368,7 @@ static int ohciRunList(struct usbHostController *hc, struct ohciSchedule *sched,
 		sequence = ((struct hcdPrivate *)hc->priv)->irqSequence;
 		complete = true;
 		for (i = 0; i < numTDs; i++) {
-			dcache_invalidate(&sched->td[i], sizeof(sched->td[i]));
+			hcdInvalidate(&sched->td[i], sizeof(sched->td[i]));
 			tdControl = npll_le32_to_cpu(sched->td[i].control);
 			cc = (tdControl & OHCI_TD_CC_MASK) >> OHCI_TD_CC_SHIFT;
 			if (cc == 0xfu) {
@@ -1395,7 +1413,7 @@ ohciDone:
 	if (cc == 0xfu) {
 		complete = true;
 		for (i = 0; i < numTDs; i++) {
-			dcache_invalidate(&sched->td[i], sizeof(sched->td[i]));
+			hcdInvalidate(&sched->td[i], sizeof(sched->td[i]));
 			tdControl = npll_le32_to_cpu(sched->td[i].control);
 			cc = (tdControl & OHCI_TD_CC_MASK) >> OHCI_TD_CC_SHIFT;
 			if (cc == 0xfu) {
@@ -1460,7 +1478,7 @@ static void ohciPrimeControl(struct usbHostController *hc) {
 		quirk->ed.head = npll_cpu_to_le32(dummy);
 		quirk->ed.tail = npll_cpu_to_le32(dummy);
 		quirk->ed.control = npll_cpu_to_le32(OHCI_ED_OUT);
-		dcache_flush(quirk, sizeof(*quirk));
+		hcdFlush(quirk, sizeof(*quirk));
 		priv->ohciControlQuirk = quirk;
 	}
 
@@ -1517,9 +1535,9 @@ static int ohciControlTransfer(struct usbHostController *hc, struct usbTransfer 
 	ohciBuildED(&sched->ed, transfer, ohciPhys(&sched->td[0]), ohciPhys(&sched->td[dummyIndex]));
 	if (transfer->length) {
 		if (input)
-			dcache_invalidate(transfer->data, transfer->length);
+			hcdInvalidate(transfer->data, transfer->length);
 		else
-			dcache_flush(transfer->data, transfer->length);
+			hcdFlush(transfer->data, transfer->length);
 	}
 
 	ret = ohciRunList(hc, sched, numTDs, OHCI_LIST_CONTROL, transfer->timeoutUsecs, &cc);
@@ -1531,7 +1549,7 @@ static int ohciControlTransfer(struct usbHostController *hc, struct usbTransfer 
 	dataLength = transfer->length ? ohciTransferred(&sched->td[1], transfer->data, transfer->length) : 0;
 	transfer->actualLength = dataLength;
 	if (input && dataLength)
-		dcache_invalidate(transfer->data, dataLength);
+		hcdInvalidate(transfer->data, dataLength);
 
 	ohciSetStatus(transfer, cc);
 	return 0;
@@ -1554,9 +1572,9 @@ static int ohciOneDataTransfer(struct usbHostController *hc, struct usbTransfer 
 
 	if (length) {
 		if (input)
-			dcache_invalidate(buffer, length);
+			hcdInvalidate(buffer, length);
 		else
-			dcache_flush(buffer, length);
+			hcdFlush(buffer, length);
 	}
 
 	ret = ohciRunList(hc, sched, 1, OHCI_LIST_BULK, transfer->timeoutUsecs, &cc);
@@ -1567,7 +1585,7 @@ static int ohciOneDataTransfer(struct usbHostController *hc, struct usbTransfer 
 
 	transferred = ohciTransferred(&sched->td[0], buffer, length);
 	*actual = transferred;
-	dcache_invalidate(&sched->ed, sizeof(sched->ed));
+	hcdInvalidate(&sched->ed, sizeof(sched->ed));
 	endpoint->toggle = (u8)!!(npll_le32_to_cpu(sched->ed.head) & OHCI_ED_HEAD_CARRY);
 	if (cc) {
 		log_printf(LOG_ERROR, "bus %u OHCI endpoint %02x condition code %u\r\n",
@@ -1576,7 +1594,7 @@ static int ohciOneDataTransfer(struct usbHostController *hc, struct usbTransfer 
 		return 0;
 	}
 	if (input && transferred)
-		dcache_invalidate(buffer, transferred);
+		hcdInvalidate(buffer, transferred);
 
 	transfer->status = USB_TRANSFER_COMPLETE;
 	return 0;
@@ -1626,7 +1644,7 @@ static void ohciIntArmTD(struct ohciIntEndpoint *ie) {
 	sched->ed.head = npll_cpu_to_le32(ohciPhys(&sched->td[0]) |
 		(ie->ep && ie->ep->toggle ? OHCI_ED_HEAD_CARRY : 0));
 	sched->ed.tail = npll_cpu_to_le32(ohciPhys(&sched->td[1]));
-	dcache_flush(sched, sizeof(*sched));
+	hcdFlush(sched, sizeof(*sched));
 }
 
 static void ohciIntRearm(struct ohciIntEndpoint *ie) {
@@ -1634,12 +1652,12 @@ static void ohciIntRearm(struct ohciIntEndpoint *ie) {
 	u32 control = npll_le32_to_cpu(sched->ed.control);
 
 	sched->ed.control = npll_cpu_to_le32(control | OHCI_ED_SKIP);
-	dcache_flush(&sched->ed, sizeof(sched->ed));
+	hcdFlush(&sched->ed, sizeof(sched->ed));
 
 	ohciIntArmTD(ie);
 
 	sched->ed.control = npll_cpu_to_le32(control & ~OHCI_ED_SKIP);
-	dcache_flush(&sched->ed, sizeof(sched->ed));
+	hcdFlush(&sched->ed, sizeof(sched->ed));
 }
 
 static void ohciIntRebuild(struct usbHostController *hc) {
@@ -1650,14 +1668,14 @@ static void ohciIntRebuild(struct usbHostController *hc) {
 
 	for (ie = priv->ohciInt; ie; ie = ie->next) {
 		ie->sched->ed.next = npll_cpu_to_le32(ie->next ? ohciPhys(&ie->next->sched->ed) : 0);
-		dcache_flush(&ie->sched->ed, sizeof(ie->sched->ed));
+		hcdFlush(&ie->sched->ed, sizeof(ie->sched->ed));
 	}
 	if (priv->ohciInt)
 		head = ohciPhys(&priv->ohciInt->sched->ed);
 
 	for (i = 0; i < 32; i++)
 		priv->hcca->interruptTable[i] = npll_cpu_to_le32(head);
-	dcache_flush(priv->hcca->interruptTable, sizeof(priv->hcca->interruptTable));
+	hcdFlush(priv->hcca->interruptTable, sizeof(priv->hcca->interruptTable));
 }
 
 static void ohciIntEnsurePeriodic(struct usbHostController *hc, bool on) {
@@ -1688,7 +1706,7 @@ static void ohciInterruptStop(struct usbHostController *hc, struct usbEndpoint *
 	/* skip the ED so the HC stops touching it before we unlink and free */
 	control = npll_le32_to_cpu(ie->sched->ed.control);
 	ie->sched->ed.control = npll_cpu_to_le32(control | OHCI_ED_SKIP);
-	dcache_flush(&ie->sched->ed, sizeof(ie->sched->ed));
+	hcdFlush(&ie->sched->ed, sizeof(ie->sched->ed));
 
 	for (link = &priv->ohciInt; *link; link = &(*link)->next) {
 		if (*link == ie) {
@@ -1762,7 +1780,7 @@ static int ohciInterruptPoll(struct usbHostController *hc, struct usbEndpoint *e
 		return -EINVAL;
 
 	sched = ie->sched;
-	dcache_invalidate(sched, sizeof(*sched));
+	hcdInvalidate(sched, sizeof(*sched));
 	tdControl = npll_le32_to_cpu(sched->td[0].control);
 	cc = (tdControl & OHCI_TD_CC_MASK) >> OHCI_TD_CC_SHIFT;
 
@@ -1783,7 +1801,7 @@ static int ohciInterruptPoll(struct usbHostController *hc, struct usbEndpoint *e
 	if (got > length)
 		got = length;
 	if (got) {
-		dcache_invalidate(ie->buffer, got);
+		hcdInvalidate(ie->buffer, got);
 		memcpy(data, ie->buffer, got);
 	}
 	*actual = got;
