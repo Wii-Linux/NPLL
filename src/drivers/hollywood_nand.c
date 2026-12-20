@@ -30,6 +30,7 @@
 #include <npll/console.h>
 #include <npll/drivers.h>
 #include <npll/fs.h>
+#include <npll/hollywood/ahb.h>
 #include <npll/irq.h>
 #include <npll/linux.h>
 #include <npll/memtrain.h>
@@ -338,6 +339,7 @@ static ssize_t nandRead(struct blockDevice *bdev, void *dest, size_t len, u64 of
 	if (err)
 		return err;
 
+	AHB_FlushFrom(AHB_NAND);
 	dcache_invalidate(dest, len);
 	return (ssize_t)len;
 }
