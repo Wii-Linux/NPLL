@@ -11,6 +11,7 @@
 #include <npll/cache.h>
 #include <npll/console.h>
 #include <npll/drivers.h>
+#include <npll/hollywood/ahb.h>
 #include <npll/irq.h>
 #include <npll/log.h>
 #include <npll/soc.h>
@@ -109,6 +110,7 @@ int H_SHA1Process(const void *in, u32 *out, size_t size) {
 	barrier(); regs->h[4] = iv[4]; barrier();
 
 	dcache_flush(in, (u32)size);
+	AHB_FlushTo(AHB_SHA1);
 
 	while (size) {
 		chunk = size > SHA_MAX_BYTES ? SHA_MAX_BYTES : (u32)size;

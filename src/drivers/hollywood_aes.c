@@ -11,6 +11,7 @@
 #include <npll/cache.h>
 #include <npll/console.h>
 #include <npll/drivers.h>
+#include <npll/hollywood/ahb.h>
 #include <npll/irq.h>
 #include <npll/log.h>
 #include <npll/soc.h>
@@ -125,6 +126,7 @@ static int aesOp(const char *func, const void *in, void *out, u32 *iv, u32 *key,
 
 	dcache_flush(in, (u32)size);
 	dcache_invalidate(out, (u32)size);
+	AHB_FlushTo(AHB_AES);
 
 	while (size) {
 		chunk = size > AES_MAX_BYTES ? AES_MAX_BYTES : (u32)size;
@@ -153,6 +155,7 @@ static int aesOp(const char *func, const void *in, void *out, u32 *iv, u32 *key,
 	}
 
 	IRQ_Restore(irqs);
+	AHB_FlushFrom(AHB_AES);
 	dcache_invalidate(out, (u32)origSize);
 	return 0;
 }
