@@ -273,7 +273,15 @@ static inline bool cmd_dma_reads_memory(struct sdhc *host, struct mmc_cmd *cmd)
 
 static inline enum ahbClient sdhc_ahb_client(struct sdhc *host)
 {
-	return (void *)host->base == (void *)HOLLYWOOD_SDHC1_BASE ? AHB_SDHC1 : AHB_SDHC0;
+	void *base = (void *)host->base;
+
+	if (base == (void *)HOLLYWOOD_SDHC1_BASE)
+		return AHB_SDHC1;
+	if (base == (void *)LATTE_SDHC2_BASE)
+		return AHB_SDHC2;
+	if (base == (void *)LATTE_SDHC3_BASE)
+		return AHB_SDHC3;
+	return AHB_SDHC0;
 }
 
 static inline int UNUSED cap_sdma_supported(struct sdhc *host)

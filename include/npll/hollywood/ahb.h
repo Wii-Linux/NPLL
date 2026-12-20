@@ -13,7 +13,7 @@
  * CPU cache routines don't touch them.  The values are the client's bit in
  * HW_AHM_RDBI.
  *
- * On anything but a Wii, these do nothing.
+ * Only the Wii and Wii U have these buffers; on a GameCube these do nothing.
  */
 enum ahbClient {
 	AHB_NAND = 1,
@@ -23,7 +23,14 @@ enum ahbClient {
 	AHB_OHCI0,
 	AHB_OHCI1,
 	AHB_SDHC0,
-	AHB_SDHC1
+	AHB_SDHC1,
+	/* Latte only */
+	AHB_SDHC2 = 16,
+	AHB_SDHC3,
+	AHB_EHCI1,
+	AHB_OHCI2,
+	AHB_EHCI2,
+	AHB_OHCI3
 };
 
 /* After the data is in memory and flushed from the cache, before the client reads it */

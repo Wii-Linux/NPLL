@@ -223,13 +223,18 @@ _Static_assert((__builtin_offsetof(struct ohciSchedule, setup) & 31u) == 0,
 
 /*
  * Which controller a structure is for doesn't matter here: flushing the AHB
- * buffers of all of them is cheap.  The OHCIs share a write buffer flush.
+ * buffers of all of them is cheap.  The EHCIs share a write buffer flush, and
+ * so do the OHCIs.
  */
 static void hcdFlush(const void *ptr, size_t len) {
 	dcache_flush(ptr, len);
 	AHB_FlushTo(AHB_EHCI);
 	AHB_FlushTo(AHB_OHCI0);
 	AHB_FlushTo(AHB_OHCI1);
+	AHB_FlushTo(AHB_EHCI1);
+	AHB_FlushTo(AHB_OHCI2);
+	AHB_FlushTo(AHB_EHCI2);
+	AHB_FlushTo(AHB_OHCI3);
 }
 
 static void hcdInvalidate(void *ptr, size_t len) {
