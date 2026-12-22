@@ -56,6 +56,7 @@
 #include <npll/allocator.h>
 #include <npll/console.h>
 #include <npll/log.h>
+#include <npll/lowimage.h>
 #include <npll/panic.h>
 #include <npll/types.h>
 #include <npll/utils.h>
@@ -135,6 +136,8 @@ static inline bool _poolPtr(struct pool *pool, void *ptr, int what) {
 
 /* actually allocate from a pool */
 static uintptr_t _reservedRetryTop(uintptr_t blockStart, uintptr_t allocEnd);
+static void *_poolReuse(struct pool *pool, size_t size, size_t align,
+			const struct memRange *avoid, size_t avoidCount, bool commit);
 
 static void *__attribute__((malloc, returns_nonnull, assume_aligned(32))) _poolAlloc(struct pool *pool, size_t size, size_t align) {
 	struct block *block;
@@ -150,6 +153,10 @@ static void *__attribute__((malloc, returns_nonnull, assume_aligned(32))) _poolA
 	/* trying to allocate from nonexistant pool */
 	if (__unlikely(!pool->top && !pool->bottom && !pool->cur_bottom))
 		panic("_poolAlloc: trying to allocate from nonexistent pool");
+
+	mem = _poolReuse(pool, size, align, NULL, 0, true);
+	if (mem)
+		return mem;
 
 	/* write out a 'struct block' at it's start, skipping any reserved regions */
 	candidateTop = (uintptr_t)pool->cur_bottom;
@@ -218,55 +225,107 @@ static uintptr_t _reservedRetryTop(uintptr_t blockStart, uintptr_t allocEnd) {
 	return 0;
 }
 
-static void *_poolAllocAvoid(struct pool *pool, size_t size, size_t align,
-			    const struct memRange *avoid, size_t avoidCount, bool commit) {
-	uintptr_t originalBottom, candidateTop, mem, blockStart, allocEnd;
+/*
+ * The highest spot for an allocation between `bottom` (where its header may
+ * start) and `top`, keeping out of `avoid` and the reserved ranges.  0 if
+ * there's none.
+ */
+static uintptr_t _findSpot(uintptr_t top, uintptr_t bottom, size_t size, size_t align,
+			   const struct memRange *avoid, size_t avoidCount) {
+	uintptr_t mem, blockStart, allocEnd, reservedTop;
 	size_t i;
 	bool retry;
+
+	for (;;) {
+		if (top < size)
+			return 0;
+		mem = ALIGN_DOWN(top - size, align);
+		if (mem < sizeof(struct block))
+			return 0;
+		blockStart = mem - sizeof(struct block);
+		allocEnd = mem + size;
+		if (blockStart < bottom)
+			return 0;
+
+		retry = false;
+		for (i = 0; i < avoidCount; i++) {
+			if (_rangesOverlap((uintptr_t)virtToPhys(blockStart),
+					   (uintptr_t)virtToPhys(allocEnd), &avoid[i])) {
+				top = (uintptr_t)physToCached(avoid[i].start);
+				retry = true;
+				break;
+			}
+		}
+		if (!retry) {
+			reservedTop = _reservedRetryTop(blockStart, allocEnd);
+			if (!reservedTop)
+				return mem;
+			top = reservedTop;
+		}
+	}
+}
+
+/*
+ * Allocate out of a block which was freed, but which more recent allocations
+ * keep from being given back.  NULL if none will do.
+ */
+static void *_poolReuse(struct pool *pool, size_t size, size_t align,
+			const struct memRange *avoid, size_t avoidCount, bool commit) {
+	struct block *block, *next, *used;
+	uintptr_t end, mem;
+
+	for (block = pool->cur_bottom; (void *)block < pool->top; block = (struct block *)end) {
+		if (__unlikely(memcmp(block->magic, BLOCK_HDR_MAGIC, BLOCK_HDR_MAGIC_SIZE)))
+			panic("_poolReuse: corrupted block metadata");
+		end = (uintptr_t)(block + 1) + (block->size & ~BLOCK_SIZE_CAN_FREE_MASK);
+		if (!_blockCanFree(block))
+			continue;
+
+		/* take the free blocks after it along */
+		for (next = (struct block *)end; (void *)next < pool->top && _blockCanFree(next); next = (struct block *)end) {
+			end += sizeof(*next) + (next->size & ~BLOCK_SIZE_CAN_FREE_MASK);
+			block->size = (u32)(end - (uintptr_t)(block + 1)) | BLOCK_SIZE_CAN_FREE_MASK;
+			memset(next, 0, sizeof(*next));
+		}
+
+		mem = _findSpot(end, (uintptr_t)block, size, align, avoid, avoidCount);
+		if (!mem)
+			continue;
+		if (!commit)
+			return (void *)mem;
+
+		/* what's below us in it stays free */
+		used = (struct block *)mem - 1;
+		if (used != block)
+			block->size = (u32)((uintptr_t)used - (uintptr_t)(block + 1)) | BLOCK_SIZE_CAN_FREE_MASK;
+		memcpy(used->magic, BLOCK_HDR_MAGIC, BLOCK_HDR_MAGIC_SIZE);
+		used->size = (u32)(end - mem);
+		return (void *)mem;
+	}
+	return NULL;
+}
+
+static void *_poolAllocAvoid(struct pool *pool, size_t size, size_t align,
+			    const struct memRange *avoid, size_t avoidCount, bool commit) {
+	uintptr_t originalBottom, mem;
 	struct block *block;
+	void *reused;
 
 	if (__unlikely(!pool || memcmp(pool->magic, POOL_HDR_MAGIC, POOL_HDR_MAGIC_SIZE)))
 		panic("_poolAllocAvoid: invalid pool");
 	if (__unlikely(!pool->top && !pool->bottom && !pool->cur_bottom))
 		return NULL;
 
+	reused = _poolReuse(pool, size, align, avoid, avoidCount, commit);
+	if (reused)
+		return reused;
+
 	originalBottom = (uintptr_t)pool->cur_bottom;
-	candidateTop = originalBottom;
-	for (;;) {
-		if (candidateTop < size)
-			return NULL;
-		mem = ALIGN_DOWN(candidateTop - size, align);
-		if (mem < sizeof(*block))
-			return NULL;
-		blockStart = mem - sizeof(*block);
-		allocEnd = mem + size;
-		if (blockStart < (uintptr_t)pool->bottom)
-			return NULL;
-
-		retry = false;
-		for (i = 0; i < avoidCount; i++) {
-			if (_rangesOverlap((uintptr_t)virtToPhys(blockStart),
-					   (uintptr_t)virtToPhys(allocEnd), &avoid[i])) {
-				candidateTop = (uintptr_t)physToCached(avoid[i].start);
-				retry = true;
-				break;
-			}
-		}
-		if (!retry) {
-			uintptr_t reservedTop = _reservedRetryTop(blockStart, allocEnd);
-			if (reservedTop) {
-				candidateTop = reservedTop;
-				retry = true;
-			}
-		}
-		if (!retry)
-			break;
-	}
-
-	if (!commit)
+	mem = _findSpot(originalBottom, (uintptr_t)pool->bottom, size, align, avoid, avoidCount);
+	if (!mem || !commit)
 		return (void *)mem;
 
-	block = (struct block *)blockStart;
+	block = (struct block *)mem - 1;
 	memcpy(block->magic, BLOCK_HDR_MAGIC, BLOCK_HDR_MAGIC_SIZE);
 	block->size = (u32)(originalBottom - mem);
 	if (_blockCanFree(block))
@@ -463,6 +522,23 @@ void *__attribute__((malloc, returns_nonnull, assume_aligned(32))) calloc(size_t
 	return buf;
 }
 
+/*
+ * Images have to come from below NPLL, which is in the middle of the Wii U's
+ * MEM2.  Make what's above it a free block, so that the first of them doesn't
+ * take all of that out of use along with the space it skips over.
+ */
+static void _splitWiiUMEM2(void) {
+	struct pool *pool = &pools[POOL_MEM2];
+	struct block *block = (struct block *)(MEM2_CACHED_BASE + 0x10000000 + MIN_ALIGN) - 1;
+	struct memRange above = { (u32)(uintptr_t)virtToPhys(NPLL_WIIU_MEMLOG_BASE), 0x40000000 };
+
+	memcpy(block->magic, BLOCK_HDR_MAGIC, BLOCK_HDR_MAGIC_SIZE);
+	block->size = (u32)((uintptr_t)pool->top - (uintptr_t)(block + 1)) | BLOCK_SIZE_CAN_FREE_MASK;
+	pool->cur_bottom = block;
+	/* never freed: it keeps the free block from being merged with what's below */
+	M_PoolAllocAvoid(POOL_MEM2, MIN_ALIGN, MIN_ALIGN, &above, 1);
+}
+
 void M_Init(void) {
 	u32 boundary;
 
@@ -532,6 +608,9 @@ void M_Init(void) {
 		break;
 	}
 	}
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U)
+		_splitWiiUMEM2();
+	H_LowImageReserve();
 	log_printf(LOG_VERBOSE, "Memory pool 0: \"%s\", 0x%08x down to 0x%08x\r\n", pools[0].name, (u32)(uintptr_t)pools[0].top, (u32)(uintptr_t)pools[0].bottom);
 	if (!memcmp(pools[1].magic, POOL_HDR_MAGIC, POOL_HDR_MAGIC_SIZE))
 		log_printf(LOG_VERBOSE, "Memory pool 1: \"%s\", 0x%08x down to 0x%08x\r\n", pools[1].name, (u32)(uintptr_t)pools[1].top, (u32)(uintptr_t)pools[1].bottom);

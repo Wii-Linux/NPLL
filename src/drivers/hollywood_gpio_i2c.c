@@ -14,7 +14,7 @@
 #include <npll/log.h>
 #include <npll/timer.h>
 
-static REGISTER_DRIVER(gpioI2CDrv);
+REGISTER_DRIVER(gpioI2CDrv);
 
 static inline void setSCL(bool high) {
 	u32 out = HW_GPIOB_OUT & ~GPIO_AVE_SCL;
@@ -183,11 +183,13 @@ static void gpioI2CCleanup(void) {
 	gpioI2CDrv.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(gpioI2CDrv) = {
+REGISTER_DRIVER(gpioI2CDrv) = {
 	.name = "Hollywood I2C over GPIO",
 	.mask = DRIVER_ALLOW_WII,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_CRITICAL,
-	.init = gpioI2CInit,
-	.cleanup = gpioI2CCleanup,
+	.canUnload = true,
+	.image = IMG_gpioi2c
 };
+
+IMAGE_ENTRY(gpioI2CInit, gpioI2CCleanup);

@@ -13,7 +13,7 @@
 #include <npll/utils.h>
 #include <npll/video.h>
 
-static REGISTER_DRIVER(fbDrv);
+REGISTER_DRIVER(fbDrv);
 
 static void tvFlush(uint x, uint y, uint width, uint height);
 static void tvScroll(uint rows);
@@ -144,11 +144,12 @@ static void fbCleanup(void) {
 	fbDrv.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(fbDrv) = {
+REGISTER_DRIVER(fbDrv) = {
 	.name = "Latte Framebuffer",
 	.mask = DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_GFX,
-	.init = fbInit,
-	.cleanup = fbCleanup
+	.image = IMG_fb
 };
+
+IMAGE_ENTRY(fbInit, fbCleanup);

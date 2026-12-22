@@ -245,7 +245,7 @@ static void hcdInvalidate(void *ptr, size_t len) {
 
 static u32 ehciPhys(const void *ptr);
 
-static REGISTER_DRIVER(usbHCDDriver);
+REGISTER_DRIVER(usbHCDDriver);
 static struct hcdPrivate privateData[USB_MAX_CONTROLLERS];
 static struct usbHostController hcs[USB_MAX_CONTROLLERS];
 static uint numHCs;
@@ -1904,6 +1904,11 @@ static int addHC(const char *name, uint bus, uintptr_t base, enum hcdType type) 
 static void usbHCDInit(void) {
 	int ret = 0;
 
+	if (usbCoreDrv.state != DRIVER_STATE_READY) {
+		usbHCDDriver.state = DRIVER_STATE_NEED_DEP;
+		return;
+	}
+
 	numHCs = 0;
 	ret |= addHC("Hollywood EHCI0", 0, HOLLYWOOD_EHCI0_BASE, HCD_EHCI);
 	ret |= addHC("Hollywood OHCI0", 1, HOLLYWOOD_OHCI0_BASE, HCD_OHCI);
@@ -1959,11 +1964,12 @@ static void usbHCDCleanup(void) {
 	usbHCDDriver.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(usbHCDDriver) = {
+REGISTER_DRIVER(usbHCDDriver) = {
 	.name = "Hollywood/Latte USB host controllers",
 	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_CRITICAL,
-	.init = usbHCDInit,
-	.cleanup = usbHCDCleanup,
+	.image = IMG_usbhcd
 };
+
+IMAGE_ENTRY(usbHCDInit, usbHCDCleanup);

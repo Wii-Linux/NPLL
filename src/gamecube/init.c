@@ -5,6 +5,7 @@
  */
 
 #define MODULE "GCN"
+#include <npll/image.h>
 #include <npll/cache.h>
 #include <npll/console.h>
 #include <npll/drivers.h>
@@ -115,3 +116,5 @@ void __attribute__((noreturn)) H_InitGameCube(void) {
 	__builtin_unreachable();
 
 }
+
+IMAGE_ENTRY(H_InitGameCube, NULL);

@@ -14,7 +14,10 @@
 #include <npll/elf.h>
 #include <npll/flipper/vi.h>
 #include <npll/fs.h>
+#include <npll/image.h>
 #include <npll/log.h>
+#include <npll/lowimage.h>
+#include <npll/panic.h>
 #include <npll/utils.h>
 
 static bool dolAddrRangeOk(u32 addr, u32 size) {
@@ -28,6 +31,11 @@ static bool dolAddrRangeOk(u32 addr, u32 size) {
 	end = addr + size;
 	if (end < addr)
 		return false; /* overflow */
+
+	if (D_ImageOverlaps(physToCached(addr), size)) {
+		log_printf(LOG_ERROR, "DOL range 0x%08x+0x%x overlaps loaded NPLL code\r\n", addr, size);
+		return false;
+	}
 
 	switch (H_ConsoleInfo.hwCfg) {
 	case CONSOLE_TYPE_GAMECUBE:
@@ -131,6 +139,7 @@ int DOL_LoadFile(int fd) {
 			goto fail;
 		}
 
+		H_LowImageClobber(addr, size);
 		ret = FS_Read(fd, addr, size);
 		if (ret != (ssize_t)size) {
 			log_printf(LOG_ERROR, "FS_Read for section %u returned: %d\r\n", i, (int)ret);
@@ -147,6 +156,7 @@ int DOL_LoadFile(int fd) {
 	/* zero BSS if present */
 	if (hdr.bssSize) {
 		addr = physToCached(hdr.bssAddr);
+		H_LowImageClobber(addr, hdr.bssSize);
 		memset(addr, 0, hdr.bssSize);
 		dcache_flush(addr, hdr.bssSize);
 	}
@@ -158,6 +168,9 @@ int DOL_LoadFile(int fd) {
 	__builtin_unreachable();
 
 fail:
+	/* nothing more can be loaded, there's no carrying on from here */
+	if (!H_LowImageUsable())
+		panic("DOL load failed after overwriting the load image");
 	FS_Close(fd);
 	return (int)ret;
 }

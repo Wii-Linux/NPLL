@@ -121,18 +121,30 @@ HOSTCFLAGS := -O3 -Wall -Wextra -Wformat=2
 
 ASFLAGS :=
 ifeq ($(LLVM),1)
-COMPILER_SPECIFIC_CFLAGS := -Wshift-overflow
+# Clang has no -mrelocatable, but its -fPIC code goes through .got2 just the same;
+# the pointers in data are covered by the list imgpack --corefix builds.
+# (and no merging of globals, which would tie resident ones to the image's)
+COMPILER_SPECIFIC_CFLAGS := -Wshift-overflow -fPIC -mllvm -enable-global-merge=false
+# what code built for an image needs, on top of being relocatable
+IMG_RELOC_CFLAGS :=
+# lld generates the code for LTO as non-PIC for a static link, whatever -fPIC says
+LTO_CFLAGS :=
 ifneq ($(LLD),)
 COMPILER_SPECIFIC_LDFLAGS := --ld-path=$(LLD)
 else
 COMPILER_SPECIFIC_LDFLAGS :=
 endif
 else
-COMPILER_SPECIFIC_CFLAGS := -meabi -Wshift-overflow=2 -msdata=none -mrelocatable
+# -mbss-plt since secure-PLT (the default on e.g. Debian) gets its GOT pointer through
+# 16-bit relocations in the code, which images can't have
+COMPILER_SPECIFIC_CFLAGS := -meabi -Wshift-overflow=2 -msdata=none -mrelocatable -mbss-plt
+# (relocatable, without a .fixup of their own)
+IMG_RELOC_CFLAGS := -mrelocatable-lib
+LTO_CFLAGS := -flto=auto
 COMPILER_SPECIFIC_LDFLAGS :=
 endif
 # NPLL doesn't save FP state yet, even though Gekko/Broadway/Espresso all have hardware FPUs
-CFLAGS  := -mregnames -msoft-float -mcpu=750 -Iinclude -isystem external/dtc/libfdt -isystem external/lwext4/include -ggdb3 -nostdinc -ffreestanding -fno-omit-frame-pointer '-DVERSION="$(VERSION)"' -D__BSD_VISIBLE=1
+CFLAGS  := -mregnames -msoft-float -mcpu=750 -Iinclude -Ibuild/gen -isystem external/dtc/libfdt -isystem external/lwext4/include -ggdb3 -nostdinc -ffreestanding -fno-omit-frame-pointer '-DVERSION="$(VERSION)"' -D__BSD_VISIBLE=1
 ifeq ($(TRACE),1)
 CFLAGS  += -DDO_TRACE
 endif
@@ -140,46 +152,113 @@ endif
 ifeq ($(LOGS_ONLY),1)
 CFLAGS  += -DDEBUG_ONLY_LOGS
 endif
-CFLAGS  += -Os -flto=auto -ffunction-sections -fdata-sections -fno-stack-protector -Wall -Wextra -Wformat=2 -Wconversion -Wsign-conversion -Wshadow -Wundef -Wstrict-overflow=5 -Wtype-limits $(COMPILER_SPECIFIC_CFLAGS)
+CFLAGS  += -Os $(LTO_CFLAGS) -ffunction-sections -fdata-sections -fno-stack-protector -Wall -Wextra -Wformat=2 -Wconversion -Wsign-conversion -Wshadow -Wundef -Wstrict-overflow=5 -Wtype-limits $(COMPILER_SPECIFIC_CFLAGS)
 LDFLAGS := $(COMPILER_SPECIFIC_LDFLAGS) -nostdlib -nostartfiles -Wl,-no-pie,--no-warn-mismatch -ffreestanding
-ifeq ($(LLVM),1)
-LDFLAGS_TMP_OBJ := $(LDFLAGS)
-else
-LDFLAGS_TMP_OBJ := $(COMPILER_SPECIFIC_LDFLAGS)
+# .resident is code and data both, and images are a single blob, newer GNU ld complains about that
+RWX_LDFLAGS :=
+ifneq ($(LLVM),1)
+ifneq ($(shell $(LD) --help 2>/dev/null | grep -e --no-warn-rwx-segments),)
+RWX_LDFLAGS := -Wl,--no-warn-rwx-segments
 endif
-LDFLAGS_FINAL := $(CFLAGS) -g0 $(LDFLAGS) -Wl,--gc-sections
+endif
+# for the images' own links, which have no use for a build ID or an executable stack
+IMG_LDFLAGS := $(COMPILER_SPECIFIC_LDFLAGS) $(RWX_LDFLAGS) -Wl,--build-id=none,-z,noexecstack
+# -mllvm is only for code generation, Clang warns about it when there's none to do
+LDFLAGS_FINAL := $(filter-out -mllvm -enable-global-merge=false,$(CFLAGS)) -g0 $(LDFLAGS) $(RWX_LDFLAGS) -Wl,--gc-sections
+ifeq ($(LLVM),1)
+# the stand-ins for the images' half of split objects overlap each other, on purpose
+LDFLAGS_FINAL += -Wl,--no-check-sections
+endif
 
 # The fixed-address bootstrap deliberately uses absolute linker symbols while
 # it copies and fixes the relocatable runtime image.
 build/bs1.o build/entry.o: CFLAGS := $(filter-out -mrelocatable,$(CFLAGS))
 
 # Bootstrap
-SOURCE  := bs1.S entry.S gamecube/init.c wii/memtrain.c memtrain_blob.S wii/init.c wii/ios_ipc.c wii/ios_es.c wii/ios_fs.c wii/ioshax.c wii/mini_ipc.c wiiu/init.c init.c tiny_usbgecko.c platOps_debug.c
+SOURCE  := bs1.S entry.S init.c tiny_usbgecko.c platOps_debug.c
 # CPU plumbing
 SOURCE  += cpu_asm.S exception_entry.S irq_asm.S thread_asm.S cpu.c exception.c irq.c
 # Core subsystems
-SOURCE  += allocator.c timer.c panic.c drivers.c i2c.c usb.c output.c main.c menu.c sysinfo.c tools.c video.c input.c elf.c elf_asm.S linux.c dol.c log.c cleanup.c config.c wiimote_pairing.c wii_configs.c
-SOURCE  += block.c partition.c fs.c iostats.c
+SOURCE  += allocator.c timer.c panic.c drivers.c i2c.c usb_hooks.c output.c main.c menu.c sysinfo.c tools.c video.c input.c elf.c elf_asm.S dol.c log.c cleanup.c config.c wiimote_pairing.c wii_configs.c
+SOURCE  += block.c partition.c fs.c iostats.c lowimage.c lz4.c image.c hollywood_crypto.c vi_hooks.c wii_hooks.c
 # libc, compiler support, etc
-SOURCE  += libc/printf.c libc/output.c libc/string.c libc/ctype.c libc/stdlib.c libc/string_asm.S libc/cc-runtime.c stack_protector.c font.c armboot_boot_bin.c armboot_self_bin.c armboot_linux_bin.c
+SOURCE  += libc/printf.c libc/output.c libc/string.c libc/ctype.c libc/stdlib.c libc/string_asm.S libc/cc-runtime.c stack_protector.c font.c
 # Bus drivers
-SOURCE  += drivers/exi.c drivers/rtc.c drivers/hollywood_gpio_i2c.c drivers/bollywood_i2c.c drivers/usb_hcd.c drivers/usb_hub.c
-# Video / Output drivers
-SOURCE  += drivers/vi.c drivers/latte_framebuffer.c drivers/usbgecko.c
-# Storage drivers
-# NAND must init before SDMMC: on Wii U the eMMC (MLC) WFS reads through the
-# SCFM overlay, which nandInit() loads from the SLC. Both are DRIVER_TYPE_BLOCK
-# and BLOCK is the last init pass, so a NEED_DEP gate could never retry —
-# ordering is enforced here by link order instead.
-SOURCE  += drivers/hollywood_nand.c drivers/hollywood_sdmmc.c drivers/sdgecko.c drivers/sdmmc/mmc.c drivers/sdmmc/sdhc.c drivers/sdmmc/sdspi.c drivers/di.c drivers/usb_storage.c
+SOURCE  += drivers/exi.c drivers/rtc.c
+SOURCE  += drivers/sdmmc/mmc.c
 # Input Drivers
-SOURCE  += drivers/hollywood_gpio.c drivers/si.c drivers/reset_switch.c drivers/usb_hid.c drivers/usb_bluetooth.c drivers/wiiu_smc.c
-# Misc Drivers
-SOURCE  += drivers/hollywood_aes.c drivers/hollywood_sha1.c drivers/hollywood_otp.c drivers/seeprom.c drivers/hollywood_ahb.c
-# Filesystems
-SOURCE  += fs/sffs.c fs/iso9660.c fs/ext4.c fs/wfs.c fs/scfm.c
-FAT_SOURCE := fs/fat/ff.c fs/fat/ffsystem.c fs/fat/ffunicode.c fs/fat/diskio.c fs/fat/glue.c
-FAT_EXPORTS := FS_FAT FS_exFAT
+SOURCE  += drivers/si.c
+
+# Loadable images, compressed into the image store in low MEM1, loaded on demand.
+# Order matters, it's the enum imageId order.  It's also the order drivers init
+# in within a type (link order): NAND must init before SDMMC, as on Wii U the eMMC
+# (MLC) WFS reads through the SCFM overlay, which nandInit() loads from the SLC.
+# Both are DRIVER_TYPE_BLOCK and BLOCK is the last init pass, so a NEED_DEP gate
+# could never retry.
+IMAGES  := wii gcn wiiu rsw otp eep i2ceng gpioi2c fb usbgecko ahb sffs scfm usb usbhcd nand sdmmc sdgecko di usbmsc usbhub usbhid usbbt aes sha1 gpio smc vi iso9660 ext4 fat wfs fdt
+# images whose symbols later images may use (they have to come later in the list, and wait for it in their init)
+IMG_EXPORTS := ahb sffs scfm usb
+# referred to by code which no link ends up with, and never defined
+IMG_UNUSED_SYMS := ext4_extract_xattr_name ext4_get_xattr_name_prefix ext4_xattr_get ext4_xattr_list
+# only the one for the console we are on is kept
+IMG_wii_SRC := wii/init.c wii/ios_ipc.c wii/ios_es.c wii/ios_fs.c wii/ioshax.c wii/mini_ipc.c wii/memtrain.c memtrain_blob.S $(foreach v,boot self linux,armboot_$(v)_bin.c)
+IMG_gcn_SRC := gamecube/init.c
+IMG_wiiu_SRC := wiiu/init.c
+IMG_rsw_SRC := drivers/reset_switch.c
+IMG_otp_SRC := drivers/hollywood_otp.c
+IMG_eep_SRC := drivers/seeprom.c
+IMG_i2ceng_SRC := drivers/bollywood_i2c.c
+IMG_gpioi2c_SRC := drivers/hollywood_gpio_i2c.c
+IMG_fb_SRC := drivers/latte_framebuffer.c
+IMG_usbgecko_SRC := drivers/usbgecko.c
+IMG_nand_SRC := drivers/hollywood_nand.c
+IMG_sdmmc_SRC := drivers/hollywood_sdmmc.c drivers/sdmmc/sdhc.c
+IMG_sdgecko_SRC := drivers/sdgecko.c drivers/sdmmc/sdspi.c
+IMG_di_SRC := drivers/di.c
+IMG_aes_SRC := drivers/hollywood_aes.c
+IMG_sha1_SRC := drivers/hollywood_sha1.c
+IMG_gpio_SRC := drivers/hollywood_gpio.c
+IMG_smc_SRC := drivers/wiiu_smc.c
+IMG_vi_SRC := drivers/vi.c
+IMG_iso9660_SRC := fs/iso9660.c
+include external/lwext4/Makefile.npll
+LWEXT4_NAMES := $(LWEXT4_SRCS)
+# before the images, which need its list of sources
+include external/dtc/libfdt/Makefile.libfdt
+# it has a rule, which would otherwise be what a bare `make` builds
+.DEFAULT_GOAL :=
+IMG_fdt_SRC := linux.c $(addprefix ../external/dtc/libfdt/,$(LIBFDT_SRCS))
+
+# the .. gets these past build/img/%.o: src/%.c
+IMG_ext4_SRC := fs/ext4.c $(addprefix ../external/lwext4/src/,$(LWEXT4_NAMES))
+IMG_fat_SRC := fs/fat/ff.c fs/fat/ffsystem.c fs/fat/ffunicode.c fs/fat/diskio.c fs/fat/glue.c
+IMG_ahb_SRC := drivers/hollywood_ahb.c
+IMG_sffs_SRC := fs/sffs.c
+IMG_scfm_SRC := fs/scfm.c
+IMG_wfs_SRC := fs/wfs.c
+IMG_usb_SRC := usb.c
+IMG_usbhcd_SRC := drivers/usb_hcd.c
+IMG_usbmsc_SRC := drivers/usb_storage.c
+IMG_usbhub_SRC := drivers/usb_hub.c
+IMG_usbhid_SRC := drivers/usb_hid.c
+IMG_usbbt_SRC := drivers/usb_bluetooth.c
+imgObjName = $(patsubst %.S,build/img/%.o,$(patsubst %.c,build/img/%.o,$(1)))
+IMG_OBJS := $(foreach i,$(IMAGES),$(call imgObjName,$(IMG_$(i)_SRC)))
+# The images which don't export anything get compiled a second time, with LTO,
+# for their own link; the main binary takes its half from the plain objects.
+imgLinkObjName = $(if $(filter $(1),$(IMG_EXPORTS)),$(call imgObjName,$(IMG_$(1)_SRC)),$(patsubst %.S,build/img/%.o,$(patsubst %.c,build/lto/src/%.o,$(IMG_$(1)_SRC))))
+IMG_LINK_OBJS := $(foreach i,$(IMAGES),$(call imgLinkObjName,$(i)))
+IMG_LTO_OBJS := $(filter build/lto/%,$(IMG_LINK_OBJS))
+
+# generated at parse time, rewritten only if they change
+IMG_IDS_H := build/gen/npll/imgids.h
+IMG_PARTS_LD := build/gen/imgparts.ld
+comma := ,
+imgIdsContent = /* NPLL - generated by the Makefile, one id per loadable image */\n\#ifndef _IMGIDS_H\n\#define _IMGIDS_H\n\nenum imageId {\n\tIMG_NONE,\n$(foreach i,$(IMAGES),\tIMG_$(i),\n)\tIMG_COUNT\n};\n\n\#define IMG_NAMES \\\n$(foreach i,$(IMAGES),\t"$(i)"$(comma) \\\n)\n\n\#endif\n
+imgPartsContent = /* generated by the Makefile */\n$(foreach o,$(IMG_OBJS),.imgparts_$(subst /,_,$(o)) 0x0 (NOLOAD) : {\n\tKEEP(*$(o)(.text .text.* .rodata .rodata.[!s]* .rodata.s[!t]* .rodata.st[!r]* .data .data.* .bss .bss.* .sdata .sdata.* .sdata2 .sdata2.* .sbss .sbss.* COMMON))\n} :NONE\n/DISCARD/ : {\n\t*$(o)(.fixup)\n}\n)
+$(shell mkdir -p build/gen/npll && printf '$(imgIdsContent)' > $(IMG_IDS_H).new && (cmp -s $(IMG_IDS_H).new $(IMG_IDS_H) && rm $(IMG_IDS_H).new || mv $(IMG_IDS_H).new $(IMG_IDS_H)))
+$(shell printf '$(imgPartsContent)' > $(IMG_PARTS_LD).new && (cmp -s $(IMG_PARTS_LD).new $(IMG_PARTS_LD) && rm $(IMG_PARTS_LD).new || mv $(IMG_PARTS_LD).new $(IMG_PARTS_LD)))
+
 OUT_ELF_VIRT := bin/npll_virt.elf
 OUT_ELF_VIRT_PHYSENTRY := bin/npll_virt_physentry.elf
 OUT_ELF_PHYS := bin/npll_phys.elf
@@ -194,7 +273,6 @@ else
 OUT_ELFS += $(OUT_ELF_PHYS)
 endif
 
-# need to put this before the libfdt include
 ifeq ($(BUILD_DOL),0)
 all: $(OUT_ELFS)
 else
@@ -202,24 +280,11 @@ all: $(OUT_ELFS) $(OUT_DOL) $(OUT_DOL_VIRT)
 endif
 
 
-include external/dtc/libfdt/Makefile.libfdt
-# clean up
-LIBFDT_COMBINED := build/libfdt.o
-LIBFDT_OBJS := $(patsubst %.o,build/libfdt/%.o,$(LIBFDT_OBJS))
-LIBFDT_SRCS := $(patsubst %.c,external/dtc/libfdt/%.c,$(LIBFDT_SRCS))
-
-include external/lwext4/Makefile.npll
-LWEXT4_COMBINED := build/lwext4.o
-LWEXT4_OBJS := $(patsubst %.c,build/lwext4/%.o,$(LWEXT4_SRCS))
-LWEXT4_SRCS := $(patsubst %.c,external/lwext4/src/%.c,$(LWEXT4_SRCS))
-
 OBJ     := $(patsubst %.S,build/%.o,$(patsubst %.c,build/%.o,$(SOURCE)))
-FAT_OBJ := $(patsubst %.c,build/%.o,$(FAT_SOURCE))
-FAT_COMBINED := build/fs/fat/fat.o
 
 all: bin/armboot.bin
 
-.PHONY: all clean libfdt_clean
+.PHONY: all clean libfdt_clean test-lz4 verify-images
 
 $(OUT_DOL_VIRT): $(OUT_DOL) external/dol-tools/bin/dol-info external/dol-tools/bin/dol-patch
 	util/fixup_virt_dol.sh $< $@
@@ -243,10 +308,16 @@ $(OUT_ELF_PHYS): $(OUT_ELF_VIRT) Makefile
 	$(info $s  OBJCOPY $@)
 	$(HIDE)$(OBJCOPY) --change-addresses=-0x80000000 $< $@
 
-$(OUT_ELF_VIRT): $(OBJ) $(FAT_COMBINED) $(LIBFDT_COMBINED) $(LWEXT4_COMBINED) src/linkerscript.ld util/verify-relocatable.sh Makefile
+empty :=
+space := $(empty) $(empty)
+imgObjs = $(subst $(space),+,$(call imgLinkObjName,$(1)))
+IMG_SPECS := $(foreach i,$(IMAGES),build/img/$(i).elf:$(call imgObjs,$(i)))
+
+$(OUT_ELF_VIRT): $(OBJ) $(IMG_OBJS) $(IMG_LTO_OBJS) src/linkerscript.ld src/image.ld src/imgdata.S util/link-images.sh util/imgpack util/verify-relocatable.sh $(IMG_PARTS_LD) Makefile
 	$(info $s  LD $@)
 	$(HIDE)mkdir -p $(@D)
-	$(HIDE)$(CC) $(LDFLAGS_FINAL) -T src/linkerscript.ld -o $@ $(filter %.o,$^) $(LIBS)
+	$(HIDE)CC='$(CC)' IMG_LDFLAGS='$(IMG_LDFLAGS)' NM='$(NM)' ASCFLAGS='$(ASFLAGS) $(CFLAGS)' LDFLAGS_FINAL='$(LDFLAGS_FINAL)' EXPORT_IMAGES='$(IMG_EXPORTS)' LTOFLAGS='$(IMG_LTO_LINKFLAGS)' UNUSED_SYMS='$(IMG_UNUSED_SYMS)' \
+		sh util/link-images.sh $@ '$(filter %.o,$(OBJ) $(IMG_OBJS))' '$(LIBS)' $(IMG_SPECS)
 
 # it doesn't understand Clang-generated dynamic sections
 ifneq ($(LLVM),1)
@@ -257,7 +328,7 @@ endif
 	  end=$$(printf '%s\n' "$$nmout" | awk '$$3=="__sbss_end"{print $$1; exit}'); \
 	  if [ -n "$$start" ] && [ -n "$$end" ]; then \
 	    used=$$((0x$$end - 0x$$start)); \
-	    total=$$((768 * 1024)); \
+	    total=$$((384 * 1024)); \
 	    stack=$$((128 * 1024)); \
 	    budget=$$((total - stack)); \
 	    free=$$((budget - used)); \
@@ -268,40 +339,47 @@ endif
 	    echo "  (size report skipped: missing __reloc_dest_start / __sbss_end symbols)"; \
 	  fi
 
-$(FAT_COMBINED): $(FAT_OBJ)
-	$(info $s  LD(r) $@)
-	$(HIDE)$(CC) $(CFLAGS) $(LDFLAGS_TMP_OBJ) -nostdlib -nostartfiles -r -o $@ $^
-	$(info $s  OBJCOPY $@)
-	$(HIDE)$(OBJCOPY) $(addprefix -G ,$(FAT_EXPORTS)) $@
-
-$(LIBFDT_COMBINED): $(LIBFDT_OBJS)
-	$(info $s  LD(r) $@)
-	$(HIDE)$(CC) $(CFLAGS) $(LDFLAGS_TMP_OBJ) -nostdlib -nostartfiles -r -o $@ $^
-
-$(LWEXT4_COMBINED): $(LWEXT4_OBJS)
-	$(info $s  LD(r) $@)
-	$(HIDE)$(CC) $(CFLAGS) $(LDFLAGS_TMP_OBJ) -nostdlib -nostartfiles -r -o $@ $^
-
-build/lwext4/%.o: external/lwext4/src/%.c
-	$(info $s  CC $<)
-	$(HIDE)mkdir -p $(@D)
-	$(HIDE)$(CC) $(CFLAGS) -Wno-sign-conversion -Wno-int-conversion -Wno-conversion -Wno-shadow -Wno-strict-overflow -Wno-unused-but-set-variable -Wno-unused-parameter -Wno-unused-function -Wno-shift-count-overflow -Wno-null-pointer-arithmetic -Wno-null-pointer-subtraction -o $@ -c $<
-
-build/libfdt/%.o: external/dtc/libfdt/%.c
-	$(info $s  CC $<)
-	$(HIDE)mkdir -p $(@D)
-	$(HIDE)$(CC) $(CFLAGS) -Wno-sign-conversion -Wno-int-conversion -Wno-conversion -Wno-strict-overflow -o $@ -c $<
-
-# external files that trigger annoying warnings
-build/fs/fat/ff.o: src/fs/fat/ff.c
-	$(info $s  CC $<)
-	$(HIDE)mkdir -p $(@D)
-	$(HIDE)$(CC) $(CFLAGS) -Wno-conversion -Wno-sign-conversion -Wno-unused-function -o $@ -c $<
-
 build/libc/cc-runtime.o: src/libc/cc-runtime.c
 	$(info $s  CC $<)
 	$(HIDE)mkdir -p $(@D)
 	$(HIDE)$(CC) $(CFLAGS) -fno-lto -Wno-conversion -Wno-undef -Wno-sign-conversion -o $@ -c $<
+
+# An image's objects are used by two links, with the half which isn't theirs
+# thrown away by section name in each.  So, no LTO (the objects have to stay
+# real objects), and their .fixup is thrown away in both: it can't be split,
+# and the main binary's half is  covered by the list imgpack --corefix builds
+# instead.
+$(IMG_OBJS): CFLAGS := $(filter-out -flto=auto -mrelocatable,$(CFLAGS)) -fno-lto $(IMG_RELOC_CFLAGS)
+$(IMG_LTO_OBJS): CFLAGS := $(filter-out -mrelocatable,$(CFLAGS)) $(IMG_RELOC_CFLAGS)
+# code generation flags for the images' own LTO link
+IMG_LTO_LINKFLAGS := $(filter -O% -f% -m%,$(filter-out -mrelocatable -mllvm,$(CFLAGS))) $(IMG_RELOC_CFLAGS)
+
+# somebody else's code, which has its own opinions on warnings
+$(filter build/img/../external/lwext4/% build/lto/src/../external/lwext4/% build/img/../external/dtc/% build/lto/src/../external/dtc/%,$(IMG_OBJS) $(IMG_LTO_OBJS)): CFLAGS += -Wno-sign-conversion -Wno-int-conversion -Wno-conversion -Wno-shadow -Wno-strict-overflow -Wno-unused-but-set-variable -Wno-unused-parameter -Wno-unused-function -Wno-shift-count-overflow -Wno-null-pointer-arithmetic -Wno-null-pointer-subtraction
+build/img/fs/fat/ff.o build/lto/src/fs/fat/ff.o: CFLAGS += -Wno-conversion -Wno-sign-conversion -Wno-unused-function
+
+build/img/%.o: src/%.S
+	$(info $s  AS(img) $<)
+	$(HIDE)mkdir -p $(@D)
+	$(HIDE)$(CC) $(ASFLAGS) $(CFLAGS) -o $@ -c $<
+
+build/img/memtrain_blob.o: build/memtrain/payload.bin
+
+build/img/%.o: src/%.c | $(IMG_IDS_H)
+	$(info $s  CC(img) $<)
+	$(HIDE)mkdir -p $(@D)
+	$(HIDE)$(CC) $(CFLAGS) -o $@ -c $<
+
+build/lto/src/%.o: src/%.c | $(IMG_IDS_H)
+	$(info $s  CC(lto) $<)
+	$(HIDE)mkdir -p $(@D)
+	$(HIDE)$(CC) $(CFLAGS) -o $@ -c $<
+
+util/imgpack: util/imgpack.c util/lz4enc.h include/npll/imgfmt.h
+	$(info $s  HOSTCC    $<)
+	$(HIDE)$(HOSTCC) $(HOSTCFLAGS) $< -o $@
+
+$(OBJ): | $(IMG_IDS_H)
 
 build/%.o: src/%.c
 	$(info $s  CC $<)
@@ -323,9 +401,9 @@ else
 # start.S never sets up r13/r2, and our memset/memcpy mustn't become self-calls
 MEMTRAIN_COMPILER_CFLAGS := -msdata=none -fno-tree-loop-distribute-patterns
 endif
-MEMTRAIN_CFLAGS := -mregnames -msoft-float -mcpu=750 -fno-pic -Iinclude -isystem include -Os -ffreestanding -fno-builtin -fno-stack-protector -Wall -Wextra $(MEMTRAIN_COMPILER_CFLAGS)
+MEMTRAIN_CFLAGS := -mregnames -msoft-float -mcpu=750 -fno-pic -Iinclude -Ibuild/gen -isystem include -Os -ffreestanding -fno-builtin -fno-stack-protector -Wall -Wextra $(MEMTRAIN_COMPILER_CFLAGS)
 
-build/memtrain/payload.elf: $(MEMTRAIN_SRCS) $(MEMTRAIN_HDRS) src/memtrain/payload.ld Makefile
+build/memtrain/payload.elf: $(MEMTRAIN_SRCS) $(MEMTRAIN_HDRS) src/memtrain/payload.ld Makefile | $(IMG_IDS_H)
 	$(info $s  LD $@)
 	$(HIDE)mkdir -p $(@D)
 	$(HIDE)$(CC) $(MEMTRAIN_CFLAGS) $(COMPILER_SPECIFIC_LDFLAGS) -nostdlib -nostartfiles -static -Wl,--no-warn-mismatch -T src/memtrain/payload.ld -o $@ $(MEMTRAIN_SRCS) $(LIBS)
@@ -374,7 +452,19 @@ util/bin2c: util/bin2c.c
 	$(info $s  HOSTCC    $<)
 	$(HIDE)$(HOSTCC) $(HOSTCFLAGS) $< -o $@
 
+# host test of the LZ4 decoder against the encoder in util/lz4enc.h (npll/ only, so the repo's stdint.h etc. don't shadow the host's)
+test-lz4: util/lz4test.c util/lz4enc.h src/lz4.c
+	$(HIDE)mkdir -p build/hostinc build/host
+	$(HIDE)ln -sfn ../../include/npll build/hostinc/npll
+	$(HIDE)$(HOSTCC) $(HOSTCFLAGS) -g -fsanitize=address,undefined -Ibuild/hostinc util/lz4test.c src/lz4.c -o build/host/lz4test
+	$(HIDE)build/host/lz4test
+
+# the images the loader would make, against linking each one for where it runs
+verify-images: $(OUT_ELF_VIRT)
+	$(HIDE)mkdir -p build/hostinc && ln -sfn ../../include/npll build/hostinc/npll
+	$(HIDE)EXPORT_IMAGES='$(IMG_EXPORTS)' HOSTCC='$(HOSTCC)' CC='$(CC) $(COMPILER_SPECIFIC_LDFLAGS)' NM='$(NM)' OBJCOPY='$(OBJCOPY)' sh util/verify-images.sh $(OUT_ELF_VIRT) $(foreach i,$(IMAGES),$(i):$(call imgObjs,$(i)))
+
 clean:
-	rm -rf bin build util/bin2c
+	rm -rf bin build util/bin2c util/imgpack
 	$(MAKE) -C external/mini clean
 	$(MAKE) -C external/dol-tools clean

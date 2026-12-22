@@ -11,6 +11,7 @@
 #include <npll/cache.h>
 #include <npll/console.h>
 #include <npll/drivers.h>
+#include <npll/hollywood/aes.h>
 #include <npll/hollywood/ahb.h>
 #include <npll/irq.h>
 #include <npll/log.h>
@@ -19,7 +20,7 @@
 #include <npll/thread.h>
 #include <npll/utils.h>
 
-static REGISTER_DRIVER(aesDrv);
+REGISTER_DRIVER(aesDrv);
 struct aesRegs {
 	vu32 ctrl;
 	vu32 src;
@@ -160,14 +161,16 @@ static int aesOp(const char *func, const void *in, void *out, u32 *iv, u32 *key,
 	return 0;
 }
 
-int H_AESEncrypt(const void *in, void *out, u32 *iv, u32 *key, size_t size) {
-	return aesOp("H_AESEncrypt", in, out, iv, key, size, AES_CTRL_ENA);
-}
-int H_AESDecrypt(const void *in, void *out, u32 *iv, u32 *key, size_t size) {
-	return aesOp("H_AESDecrypt", in, out, iv, key, size, AES_CTRL_ENA | AES_CTRL_DEC);
-}
-int H_AESCopy(const void *in, void *out, size_t size) {
-	return aesOp("H_AESCopy", in, out, NULL, NULL, size, 0);
+static int aesHookOp(enum aesMode mode, const void *in, void *out, u32 *iv, u32 *key, size_t size) {
+	switch (mode) {
+	case AES_MODE_ENCRYPT:
+		return aesOp("H_AESEncrypt", in, out, iv, key, size, AES_CTRL_ENA);
+	case AES_MODE_DECRYPT:
+		return aesOp("H_AESDecrypt", in, out, iv, key, size, AES_CTRL_ENA | AES_CTRL_DEC);
+	case AES_MODE_COPY:
+		return aesOp("H_AESCopy", in, out, NULL, NULL, size, 0);
+	}
+	return -EINVAL;
 }
 
 static void aesInit(void) {
@@ -179,20 +182,23 @@ static void aesInit(void) {
 	}
 	IRQ_RegisterHandler(IRQDEV_AES, aesIRQ);
 	IRQ_Unmask(IRQDEV_AES);
+	H_AESOp = aesHookOp;
 	aesDrv.state = DRIVER_STATE_READY;
 }
 
 static void aesCleanup(void) {
+	H_AESOp = NULL;
 	IRQ_Mask(IRQDEV_AES);
 	aesReset();
 	aesDrv.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(aesDrv) = {
+REGISTER_DRIVER(aesDrv) = {
 	.name = "Hollywood/Latte AES Engine",
 	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_OTHER,
-	.init = aesInit,
-	.cleanup = aesCleanup
+	.image = IMG_aes
 };
+
+IMAGE_ENTRY(aesInit, aesCleanup);

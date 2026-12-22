@@ -7,6 +7,7 @@
 #ifndef _NPLL_USB_H
 #define _NPLL_USB_H
 
+#include <npll/drivers.h>
 #include <npll/types.h>
 #include <npll/usb/protocol.h>
 
@@ -142,18 +143,34 @@ struct usbDriver {
 	const struct usbDeviceId *ids;
 	int (*probe)(struct usbInterface *interface, const struct usbDeviceId *id);
 	void (*remove)(struct usbInterface *interface);
+	/* for one in an on-demand image, which is loaded when `ids` match */
+	struct driver *owner;
 	struct usbDriver *next;
 };
 
-extern void USB_Init(void);
-extern void USB_Start(void);
-extern void USB_Shutdown(void);
-extern void USBHID_PowerOffDRC(void);
+/*
+ * The USB stack is made of loadable drivers (USB host core, host controllers,
+ * and the class drivers): these are the parts of it the rest of NPLL can use
+ * regardless, and do nothing if the stack isn't there.  The stack sets the
+ * hooks while it can be used.
+ */
+extern void (*USB_Start)(void);
+extern void (*USB_Shutdown)(void);
+extern void (*USBHID_PowerOffDRC)(void);
+
+/* the host core's driver, for the drivers which need it */
+DECLARE_DRIVER(usbCoreDrv);
 extern void USB_Poll(void);
 extern void USB_LockTopology(void);
 extern void USB_UnlockTopology(void);
 extern int USB_RegisterHostController(struct usbHostController *hc);
 extern void USB_UnregisterHostController(struct usbHostController *hc);
+/*
+ * The class drivers which are loaded on demand.  These stay in the main binary,
+ * so that devices can be matched against them: their init fills in probe/remove
+ * and registers them.
+ */
+extern struct usbDriver usbMassDriver, usbKeyboardDriver, usbDRHDriver, usbBTDriver;
 extern int USB_RegisterDriver(struct usbDriver *driver);
 extern void USB_UnregisterDriver(struct usbDriver *driver);
 extern int USB_SubmitTransfer(struct usbTransfer *transfer);

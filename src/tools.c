@@ -348,7 +348,7 @@ static struct menu eepMenu = {
 	.entryCapacity = 3,
 };
 
-static struct menuEntry toolsMemTrainEntry = { .name = "MEM1 Suspend Training", .selected = UI_SwitchCB, .data = { (uintptr_t)&UI_MemTrainMenu } };
+static struct menuEntry toolsMemTrainEntry = { .name = "MEM1 Suspend Training", .selected = UI_SwitchCB };
 static struct menuEntry toolsOTPEntry = { .name = "OTP Viewer", .selected = UI_SwitchCB, .data = { (uintptr_t)&otpMenu } };
 static struct menuEntry toolsEEPEntry = { .name = "SEEPROM Viewer", .selected = UI_SwitchCB, .data = { (uintptr_t)&eepMenu } };
 
@@ -358,8 +358,10 @@ static void toolsInit(struct menu *m) {
 	uint n = 1;
 
 	/* needs Hollywood/Bollywood power management and our MINI */
-	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII && H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII)
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII && H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII) {
+		toolsMemTrainEntry.data[0] = (uintptr_t)H_MemTrainMenu;
 		toolsEntries[n++] = &toolsMemTrainEntry;
+	}
 
 	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII || H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U) {
 		toolsEntries[n++] = &toolsOTPEntry;

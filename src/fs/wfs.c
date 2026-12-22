@@ -15,6 +15,7 @@
 #include <npll/allocator.h>
 #include <npll/block.h>
 #include <npll/console.h>
+#include <npll/drivers.h>
 #include <npll/endian.h>
 #include <npll/fs.h>
 #include <npll/hollywood/aes.h>
@@ -162,7 +163,7 @@ struct wfsState {
 	struct wfsFd files[WFS_MAX_FILES];
 };
 
-static struct wfsState state;
+RESIDENT struct wfsState wfsState;
 
 static u32 wfsPow2Ceil(u32 value) {
 	u32 out = 1;
@@ -178,7 +179,7 @@ static bool wfsRange(u32 offset, u32 size, u32 limit) {
 }
 
 /* WFS always hashes sector-aligned (and therefore 64-byte-aligned) data. */
-static int wfsHash(u8 *data, u32 len, u8 *inBlockHash, u8 digest[WFS_HASH_SIZE]) {
+RESIDENT static int wfsHash(u8 *data, u32 len, u8 *inBlockHash, u8 digest[WFS_HASH_SIZE]) {
 	u8 *pad;
 	u64 bits;
 	int ret;
@@ -186,8 +187,8 @@ static int wfsHash(u8 *data, u32 len, u8 *inBlockHash, u8 digest[WFS_HASH_SIZE])
 	if (!data || !digest || !len || (len & 63))
 		return -EINVAL;
 	if (inBlockHash) {
-		memcpy(state.savedHash, inBlockHash, sizeof(state.savedHash));
-		memset(inBlockHash, 0xff, sizeof(state.savedHash));
+		memcpy(wfsState.savedHash, inBlockHash, sizeof(wfsState.savedHash));
+		memset(inBlockHash, 0xff, sizeof(wfsState.savedHash));
 	}
 
 	pad = data + len;
@@ -198,29 +199,29 @@ static int wfsHash(u8 *data, u32 len, u8 *inBlockHash, u8 digest[WFS_HASH_SIZE])
 	ret = H_SHA1Process(data, (u32 *)digest, len + 64);
 
 	if (inBlockHash)
-		memcpy(inBlockHash, state.savedHash, sizeof(state.savedHash));
+		memcpy(inBlockHash, wfsState.savedHash, sizeof(wfsState.savedHash));
 	return ret;
 }
 
-static bool wfsCheckHash(u8 *data, u32 len, u8 *inBlockHash, const u8 expected[WFS_HASH_SIZE]) {
-	if (wfsHash(data, len, inBlockHash, state.shaDigest))
+RESIDENT static bool wfsCheckHash(u8 *data, u32 len, u8 *inBlockHash, const u8 expected[WFS_HASH_SIZE]) {
+	if (wfsHash(data, len, inBlockHash, wfsState.shaDigest))
 		return false;
-	return !memcmp(state.shaDigest, expected, WFS_HASH_SIZE);
+	return !memcmp(wfsState.shaDigest, expected, WFS_HASH_SIZE);
 }
 
-static u32 wfsPhysicalBlock(const struct wfsArea *area, u32 areaBlock) {
+RESIDENT u32 wfsPhysicalBlock(const struct wfsArea *area, u32 areaBlock) {
 	return area->physicalBlock + (areaBlock << (area->blockLog2 - WFS_PHYSICAL_LOG2));
 }
 
-static bool wfsAreaBlockValid(const struct wfsArea *area, u32 areaBlock, u32 blocks) {
+RESIDENT static bool wfsAreaBlockValid(const struct wfsArea *area, u32 areaBlock, u32 blocks) {
 	return areaBlock <= area->blocksCount && blocks <= area->blocksCount - areaBlock;
 }
 
-static int wfsReadBlock(const struct wfsArea *area, u32 areaBlock, u8 blockLog2, u32 len, bool encrypted, const u8 expectedHash[WFS_HASH_SIZE], bool metadata) {
+RESIDENT int wfsReadBlock(const struct wfsArea *area, u32 areaBlock, u8 blockLog2, u32 len, bool encrypted, const u8 expectedHash[WFS_HASH_SIZE], bool metadata) {
 	u32 physical, capacity, iv[4];
 	ssize_t ret;
 
-	if (!state.buf) {
+	if (!wfsState.buf) {
 		log_puts(LOG_ERROR, "wfsReadBlock: !state.buf");
 		return -EINVAL;
 	}
@@ -246,8 +247,8 @@ static int wfsReadBlock(const struct wfsArea *area, u32 areaBlock, u8 blockLog2,
 	 * the SLC) are seen. SCFM indexes whole-device sectors, so use the
 	 * device-absolute offset. With no overlay installed this is a plain read.
 	 */
-	ret = S_SCFMReadMLC(state.part->bdev, state.buf,
-		state.part->offset + (u64)physical * WFS_PHYSICAL_SIZE, len);
+	ret = S_SCFMReadMLC(wfsState.part->bdev, wfsState.buf,
+		wfsState.part->offset + (u64)physical * WFS_PHYSICAL_SIZE, len);
 	if (ret != (ssize_t)len) {
 		log_printf(LOG_ERROR, "wfsReadBlock: read failed: %d\r\n", (int)ret);
 		return -EIO;
@@ -260,11 +261,11 @@ static int wfsReadBlock(const struct wfsArea *area, u32 areaBlock, u8 blockLog2,
 		 * 512-byte-sector units, i.e. the physical-block delta shifted by
 		 * (physical block log2 - sector log2) = 12 - 9 = 3.
 		 */
-		iv[1] = (area->iv ^ state.deviceIv) +
+		iv[1] = (area->iv ^ wfsState.deviceIv) +
 			((physical - area->physicalBlock) << (WFS_PHYSICAL_LOG2 - WFS_SECTOR_LOG2));
-		iv[2] = state.sectors;
-		iv[3] = state.part->bdev->blockSize;
-		ret = H_AESDecrypt(state.buf, state.buf, iv, state.key, len);
+		iv[2] = wfsState.sectors;
+		iv[3] = wfsState.part->bdev->blockSize;
+		ret = H_AESDecrypt(wfsState.buf, wfsState.buf, iv, wfsState.key, len);
 		if (ret) {
 			log_printf(LOG_ERROR, "wfsReadBlock: H_AESDecrypt failed: %zd\r\n", ret);
 			return -EIO;
@@ -272,13 +273,13 @@ static int wfsReadBlock(const struct wfsArea *area, u32 areaBlock, u8 blockLog2,
 	}
 
 	if (metadata) {
-		struct wfsMetadataHeader *header = (struct wfsMetadataHeader *)state.buf;
-		if (!wfsCheckHash(state.buf, len, header->hash, header->hash)) {
+		struct wfsMetadataHeader *header = (struct wfsMetadataHeader *)wfsState.buf;
+		if (!wfsCheckHash(wfsState.buf, len, header->hash, header->hash)) {
 			log_puts(LOG_ERROR, "wfsReadBlock: wfsCheckHash failed on metadata");
 			return -EIO;
 		}
 	}
-	else if (expectedHash && !wfsCheckHash(state.buf, len, NULL, expectedHash)) {
+	else if (expectedHash && !wfsCheckHash(wfsState.buf, len, NULL, expectedHash)) {
 		log_puts(LOG_ERROR, "wfsReadBlock: wfsCheckHash failed on data");
 		return -EIO;
 	}
@@ -287,16 +288,16 @@ static int wfsReadBlock(const struct wfsArea *area, u32 areaBlock, u8 blockLog2,
 }
 
 static int wfsLoadMetadata(const struct wfsArea *area, u32 areaBlock, u8 blockLog2) {
-	return wfsReadBlock(area, areaBlock, blockLog2, 1u << blockLog2, state.encrypted, NULL, true);
+	return wfsReadBlock(area, areaBlock, blockLog2, 1u << blockLog2, wfsState.encrypted, NULL, true);
 }
 
-static int wfsLoadRoot(bool encrypted, u8 blockLog2) {
-	struct wfsArea root = { .physicalBlock = 0, .blocksCount = state.sectors >> 3,
+RESIDENT static int wfsLoadRoot(bool encrypted, u8 blockLog2) {
+	struct wfsArea root = { .physicalBlock = 0, .blocksCount = wfsState.sectors >> 3,
 		.iv = 0, .blockLog2 = WFS_PHYSICAL_LOG2 };
 	return wfsReadBlock(&root, 0, blockLog2, 1u << blockLog2, encrypted, NULL, true);
 }
 
-static bool wfsValidateRoot(u8 blockLog2, bool encrypted) {
+RESIDENT static bool wfsValidateRoot(u8 blockLog2, bool encrypted) {
 	struct wfsDeviceHeader *device;
 	struct wfsAreaHeader *area;
 	int ret;
@@ -305,12 +306,12 @@ static bool wfsValidateRoot(u8 blockLog2, bool encrypted) {
 	if (ret) {
 		log_printf(LOG_ERROR, "wfsValidateRoot: wfsLoadRoot failed (%d)\r\n", ret);
 		log_printf(LOG_VERBOSE, "WFS root: version=%08x type=%04x hash=%02x%02x...\r\n",
-			((struct wfsDeviceHeader *)(state.buf + 0x18))->version,
-			((struct wfsDeviceHeader *)(state.buf + 0x18))->deviceType,
-			state.buf[4], state.buf[5]);
+			((struct wfsDeviceHeader *)(wfsState.buf + 0x18))->version,
+			((struct wfsDeviceHeader *)(wfsState.buf + 0x18))->deviceType,
+			wfsState.buf[4], wfsState.buf[5]);
 		return false;
 	}
-	device = (struct wfsDeviceHeader *)(state.buf + sizeof(struct wfsMetadataHeader));
+	device = (struct wfsDeviceHeader *)(wfsState.buf + sizeof(struct wfsMetadataHeader));
 	area = (struct wfsAreaHeader *)((u8 *)device + sizeof(*device));
 	if (device->version != WFS_VERSION) {
 		log_printf(LOG_ERROR, "wfsValidateRoot: unsupported version: 0x%08x\r\n", device->version);
@@ -332,14 +333,14 @@ static bool wfsValidateRoot(u8 blockLog2, bool encrypted) {
 		return false;
 	}
 
-	state.deviceIv = device->iv;
-	state.deviceType = device->deviceType;
-	state.encrypted = encrypted;
-	state.rootArea.physicalBlock = 0;
-	state.rootArea.blocksCount = area->blocksCount;
-	state.rootArea.iv = area->iv;
-	state.rootArea.blockLog2 = area->blockSizeLog2;
-	state.valid = true;
+	wfsState.deviceIv = device->iv;
+	wfsState.deviceType = device->deviceType;
+	wfsState.encrypted = encrypted;
+	wfsState.rootArea.physicalBlock = 0;
+	wfsState.rootArea.blocksCount = area->blocksCount;
+	wfsState.rootArea.iv = area->iv;
+	wfsState.rootArea.blockLog2 = area->blockSizeLog2;
+	wfsState.valid = true;
 	return true;
 }
 
@@ -350,7 +351,7 @@ static int wfsLoadArea(const struct wfsArea *parent, u32 areaBlock, u8 blockLog2
 	ret = wfsLoadMetadata(parent, areaBlock, blockLog2);
 	if (ret)
 		return ret;
-	header = (struct wfsAreaHeader *)(state.buf + sizeof(struct wfsMetadataHeader));
+	header = (struct wfsAreaHeader *)(wfsState.buf + sizeof(struct wfsMetadataHeader));
 	if ((header->blockSizeLog2 != WFS_PHYSICAL_LOG2 && header->blockSizeLog2 != WFS_LOGICAL_LOG2) ||
 		!header->blocksCount)
 		return -EIO;
@@ -499,28 +500,28 @@ static int wfsFindEntry(const struct wfsArea *area, u32 directoryBlock, const ch
 	ret = wfsLoadMetadata(area, directoryBlock, area->blockLog2);
 	if (ret)
 		return ret;
-	if (((struct wfsMetadataHeader *)state.buf)->flags & WFS_METADATA_DIRECTORY_LEAF) {
-		ret = wfsTreeFind(state.buf, 1u << area->blockLog2, name, false, &offset);
+	if (((struct wfsMetadataHeader *)wfsState.buf)->flags & WFS_METADATA_DIRECTORY_LEAF) {
+		ret = wfsTreeFind(wfsState.buf, 1u << area->blockLog2, name, false, &offset);
 		if (ret)
 			return ret;
 		childBlock = directoryBlock;
 	}
 	else {
-		ret = wfsParentFind(state.buf, 1u << area->blockLog2, name, &childBlock);
+		ret = wfsParentFind(wfsState.buf, 1u << area->blockLog2, name, &childBlock);
 		if (ret)
 			return ret;
 		ret = wfsLoadMetadata(area, childBlock, area->blockLog2);
 		if (ret)
 			return ret;
-		if (!(((struct wfsMetadataHeader *)state.buf)->flags & WFS_METADATA_DIRECTORY_LEAF))
+		if (!(((struct wfsMetadataHeader *)wfsState.buf)->flags & WFS_METADATA_DIRECTORY_LEAF))
 			return -EIO;
-		ret = wfsTreeFind(state.buf, 1u << area->blockLog2, name, false, &offset);
+		ret = wfsTreeFind(wfsState.buf, 1u << area->blockLog2, name, false, &offset);
 		if (ret)
 			return ret;
 	}
 	if (offset > (1u << area->blockLog2) - sizeof(*entry))
 		return -EIO;
-	memcpy(entry, state.buf + offset, sizeof(*entry));
+	memcpy(entry, wfsState.buf + offset, sizeof(*entry));
 	if (entry->metadataLog2Size < 6 || entry->metadataLog2Size > 10 ||
 		!wfsRange(offset, 1u << entry->metadataLog2Size, 1u << area->blockLog2))
 		return -EIO;
@@ -533,11 +534,11 @@ static int wfsGetEntryData(const struct wfsFd *fd, struct wfsEntry *entry, u8 me
 	int ret = wfsLoadMetadata(&fd->area, fd->metadataBlock, fd->area.blockLog2);
 	if (ret)
 		return ret;
-	memcpy(entry, state.buf + fd->metadataOffset, sizeof(*entry));
+	memcpy(entry, wfsState.buf + fd->metadataOffset, sizeof(*entry));
 	if (entry->metadataLog2Size < 6 || entry->metadataLog2Size > 10 ||
 		!wfsRange(fd->metadataOffset, 1u << entry->metadataLog2Size, 1u << fd->area.blockLog2))
 		return -EIO;
-	memcpy(metadata, state.buf + fd->metadataOffset, 1u << entry->metadataLog2Size);
+	memcpy(metadata, wfsState.buf + fd->metadataOffset, 1u << entry->metadataLog2Size);
 	return 0;
 }
 
@@ -582,7 +583,7 @@ static int wfsDataLocation(const struct wfsFd *fd, u32 blockIndex, struct wfsEnt
 			metaBlock = ((const u32 *)(end - metaCount * sizeof(u32)))[metaCount - 1 - metaIndex];
 			if (wfsLoadMetadata(&fd->area, metaBlock, fd->area.blockLog2))
 				return -EIO;
-			cluster = (const struct wfsClusterMetadata *)(state.buf + sizeof(struct wfsMetadataHeader));
+			cluster = (const struct wfsClusterMetadata *)(wfsState.buf + sizeof(struct wfsMetadataHeader));
 			index = blockIndex % (8 * clustersPer);
 			cluster += index / 8;
 			index %= 8;
@@ -614,15 +615,15 @@ static int wfsOpen(struct filesystem *fs, const char *path) {
 	int fd, ret;
 	(void)fs;
 
-	if (!path || !state.part)
+	if (!path || !wfsState.part)
 		return -EINVAL;
 	for (fd = 0; fd < WFS_MAX_FILES; fd++)
-		if (!state.files[fd].open)
+		if (!wfsState.files[fd].open)
 			break;
 	if (fd == WFS_MAX_FILES)
 		return -EMFILE;
 
-	area = state.rootArea;
+	area = wfsState.rootArea;
 	dirBlock = 3;
 	p = path;
 	while (*p == '/')
@@ -665,15 +666,15 @@ static int wfsOpen(struct filesystem *fs, const char *path) {
 			return -ELOOP;
 		if (entry.flags & WFS_ENTRY_DIRECTORY)
 			return -EISDIR;
-		memset(&state.files[fd], 0, sizeof(state.files[fd]));
-		state.files[fd].open = true;
-		state.files[fd].area = area;
-		state.files[fd].metadataBlock = metadataBlock;
-		state.files[fd].metadataOffset = metadataOffset;
-		state.files[fd].size = entry.fileSize;
-		state.files[fd].sizeOnDisk = entry.sizeOnDisk;
-		if (state.files[fd].size > state.files[fd].sizeOnDisk) {
-			memset(&state.files[fd], 0, sizeof(state.files[fd]));
+		memset(&wfsState.files[fd], 0, sizeof(wfsState.files[fd]));
+		wfsState.files[fd].open = true;
+		wfsState.files[fd].area = area;
+		wfsState.files[fd].metadataBlock = metadataBlock;
+		wfsState.files[fd].metadataOffset = metadataOffset;
+		wfsState.files[fd].size = entry.fileSize;
+		wfsState.files[fd].sizeOnDisk = entry.sizeOnDisk;
+		if (wfsState.files[fd].size > wfsState.files[fd].sizeOnDisk) {
+			memset(&wfsState.files[fd], 0, sizeof(wfsState.files[fd]));
 			return -EIO;
 		}
 		return fd;
@@ -688,11 +689,11 @@ static ssize_t wfsRead(struct filesystem *fs, int fd, void *dest, size_t len) {
 	u32 total = 0;
 	int ret;
 	(void)fs;
-	if (fd < 0 || fd >= WFS_MAX_FILES || !state.files[fd].open)
+	if (fd < 0 || fd >= WFS_MAX_FILES || !wfsState.files[fd].open)
 		return -EBADF;
 	if (!dest)
 		return -EINVAL;
-	file = &state.files[fd];
+	file = &wfsState.files[fd];
 	if (file->pos >= file->size)
 		return 0;
 	if (len > file->size - file->pos)
@@ -744,7 +745,7 @@ static ssize_t wfsRead(struct filesystem *fs, int fd, void *dest, size_t len) {
 			chunk = len - total;
 		if (chunk > file->size - file->pos)
 			chunk = file->size - file->pos;
-		memcpy((u8 *)dest + total, state.buf + blockOffset, chunk);
+		memcpy((u8 *)dest + total, wfsState.buf + blockOffset, chunk);
 		file->pos += chunk;
 		total += chunk;
 	}
@@ -753,32 +754,32 @@ static ssize_t wfsRead(struct filesystem *fs, int fd, void *dest, size_t len) {
 
 static ssize_t wfsSeek(struct filesystem *fs, int fd, ssize_t off) {
 	(void)fs;
-	if (fd < 0 || fd >= WFS_MAX_FILES || !state.files[fd].open)
+	if (fd < 0 || fd >= WFS_MAX_FILES || !wfsState.files[fd].open)
 		return -EBADF;
-	if (off < 0 || (u32)off > state.files[fd].size)
+	if (off < 0 || (u32)off > wfsState.files[fd].size)
 		return -1;
-	state.files[fd].pos = (u32)off;
+	wfsState.files[fd].pos = (u32)off;
 	return off;
 }
 
 static void wfsClose(struct filesystem *fs, int fd) {
 	(void)fs;
 	if (fd >= 0 && fd < WFS_MAX_FILES)
-		state.files[fd].open = false;
+		wfsState.files[fd].open = false;
 }
 
 static ssize_t wfsGetSize(struct filesystem *fs, int fd) {
 	(void)fs;
-	if (fd < 0 || fd >= WFS_MAX_FILES || !state.files[fd].open)
+	if (fd < 0 || fd >= WFS_MAX_FILES || !wfsState.files[fd].open)
 		return -EBADF;
-	return (ssize_t)state.files[fd].size;
+	return (ssize_t)wfsState.files[fd].size;
 }
 
 /*
  * eMMC full SEC_COUNT -> WFS MLC device sector count (the value IOSU baked into
  * the block IVs at format time). These are firmware constants per MLC size.
  */
-static u32 wfsMLCDeviceSectors(u32 emmcSectors) {
+RESIDENT static u32 wfsMLCDeviceSectors(u32 emmcSectors) {
 	switch (emmcSectors) {
 	case 0x03b34000: /* 32 GB Wii U */
 		return 0x03a20000;
@@ -789,32 +790,32 @@ static u32 wfsMLCDeviceSectors(u32 emmcSectors) {
 	}
 }
 
-static bool wfsProbe(struct filesystem *fs, struct partition *part) {
+RESIDENT bool wfsProbe(struct filesystem *fs, struct partition *part) {
 	(void)fs;
 	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U || !part || part->bdev->blockSize != 512)
 		return false;
 	/* A later standard-device probe must not disturb a live WFS mount. */
-	if (state.part)
-		return state.part == part;
-	memset(&state, 0, sizeof(state));
-	state.part = part;
+	if (wfsState.part)
+		return wfsState.part == part;
+	memset(&wfsState, 0, sizeof(wfsState));
+	wfsState.part = part;
 	/*
 	 * WFS bakes the MLC "device sector count" into every block's AES IV
 	 * (iv[2]). IOSU does not use the raw eMMC SEC_COUNT here; it uses the
 	 * smaller, fixed usable-MLC size it carves out (the tail is reserved).
 	 * Map the eMMC capacity we read to that constant.
 	 */
-	state.sectors = wfsMLCDeviceSectors((u32)(part->bdev->size / part->bdev->blockSize));
-	state.buf = M_PoolAlloc(POOL_ANY, WFS_MAX_BLOCK_SIZE + 64, 64);
-	memcpy(state.key, H_OTPContents.wiiu.bank3.mlcNANDKey, sizeof(state.key));
+	wfsState.sectors = wfsMLCDeviceSectors((u32)(part->bdev->size / part->bdev->blockSize));
+	wfsState.buf = M_PoolAlloc(POOL_ANY, WFS_MAX_BLOCK_SIZE + 64, 64);
+	memcpy(wfsState.key, H_OTPContents.wiiu.bank3.mlcNANDKey, sizeof(wfsState.key));
 	/* MLC is encrypted; USB has an explicit future key path and is not mounted now. */
 	if (!wfsValidateRoot(WFS_PHYSICAL_LOG2, true)) {
 		log_puts(LOG_ERROR, "encrypted physical root probe failed");
 		if (wfsValidateRoot(WFS_LOGICAL_LOG2, true))
 			goto found;
 		log_puts(LOG_ERROR, "encrypted logical root probe failed");
-		free(state.buf);
-		memset(&state, 0, sizeof(state));
+		free(wfsState.buf);
+		memset(&wfsState, 0, sizeof(wfsState));
 		return false;
 	}
 found:
@@ -822,28 +823,43 @@ found:
 }
 
 static int wfsMount(struct filesystem *fs, struct partition *part) {
-	if ((state.part != part || !state.buf || !state.valid) && !wfsProbe(fs, part))
+	if ((wfsState.part != part || !wfsState.buf || !wfsState.valid) && !wfsProbe(fs, part))
 		return -ENODEV;
-	memset(state.files, 0, sizeof(state.files));
+	memset(wfsState.files, 0, sizeof(wfsState.files));
 	return 0;
 }
 
 static void wfsUnmount(struct filesystem *fs) {
 	(void)fs;
-	free(state.buf);
-	memset(&state, 0, sizeof(state));
+	free(wfsState.buf);
+	memset(&wfsState, 0, sizeof(wfsState));
 }
 
-struct filesystem FS_WFS = {
+VISIBLE RESIDENT struct filesystem FS_WFS = {
 	.name = "WFS",
-	.drvData = NULL,
 	.probe = wfsProbe,
-	.mount = wfsMount,
-	.unmount = wfsUnmount,
-	.open = wfsOpen,
-	.close = wfsClose,
-	.read = wfsRead,
-	.seek = wfsSeek,
-	.getSize = wfsGetSize,
-	.flagMask = BLOCK_FLAG_STANDARD
+	.flagMask = BLOCK_FLAG_STANDARD,
+	.image = IMG_wfs
 };
+
+static void wfsImgInit(void) {
+	FS_WFS.mount = wfsMount;
+	FS_WFS.unmount = wfsUnmount;
+	FS_WFS.open = wfsOpen;
+	FS_WFS.close = wfsClose;
+	FS_WFS.read = wfsRead;
+	FS_WFS.seek = wfsSeek;
+	FS_WFS.getSize = wfsGetSize;
+}
+
+static void wfsImgCleanup(void) {
+	FS_WFS.mount = NULL;
+	FS_WFS.unmount = NULL;
+	FS_WFS.open = NULL;
+	FS_WFS.close = NULL;
+	FS_WFS.read = NULL;
+	FS_WFS.seek = NULL;
+	FS_WFS.getSize = NULL;
+}
+
+IMAGE_ENTRY(wfsImgInit, wfsImgCleanup);

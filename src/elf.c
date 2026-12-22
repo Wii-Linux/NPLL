@@ -15,10 +15,12 @@
 #include <npll/elf.h>
 #include <npll/flipper/vi.h>
 #include <npll/fs.h>
+#include <npll/image.h>
 #include <npll/irq.h>
 #include <npll/thread.h>
 #include <npll/linux.h>
 #include <npll/log.h>
+#include <npll/lowimage.h>
 #include <npll/panic.h>
 #include <npll/utils.h>
 
@@ -200,6 +202,12 @@ static bool ELF_LoadPhdr(const Elf32_Phdr *phdr, bool linuxDirect, void **dest, 
 		return false;
 	}
 
+	if (D_ImageOverlaps(addr, phdr->p_memsz)) {
+		log_printf(LOG_ERROR, "address 0x%08x w/ size %u overlaps loaded NPLL code\r\n", (u32)(uintptr_t)addr, phdr->p_memsz);
+		*bail = ELF_ERR_INVALID_EXEC;
+		return false;
+	}
+
 	*bail = 0;
 	*dest = addr;
 	*loadSz = size;
@@ -237,6 +245,15 @@ int ELF_LoadMem(const void *data) {
 	/* get start of phdrs */
 	phdr = (const Elf32_Phdr *)((uintptr_t)data + ehdr->e_phoff);
 
+	/* validate every segment first so we either load all or none */
+	for (i = 0; i < ehdr->e_phnum; i++) {
+		ELF_LoadPhdr(phdr, false, &addr, &size, &off, &ret);
+		if (ret)
+			return ret;
+		phdr = (const Elf32_Phdr *)((uintptr_t)phdr + ehdr->e_phentsize);
+	}
+	phdr = (const Elf32_Phdr *)((uintptr_t)data + ehdr->e_phoff);
+
 	for (i = 0; i < ehdr->e_phnum; i++) {
 		load = ELF_LoadPhdr(phdr, false, &addr, &size, &off, &ret);
 		if (ret)
@@ -247,6 +264,7 @@ int ELF_LoadMem(const void *data) {
 		}
 
 		/* copy it into memory */
+		H_LowImageClobber(addr, phdr->p_memsz);
 		memcpy(addr, (void *)((uintptr_t)data + off), size);
 		log_printf(LOG_VERBOSE, "Loading segment %d from offset %u to addr %08x, size %u\r\n", i, phdr->p_offset, (u32)(uintptr_t)addr, size);
 
@@ -334,48 +352,48 @@ static int _elfLoadFile(int fd, const void *dtb, const void *initrd, u32 initrdS
 	}
 
 	/*
-	 * Validate every direct-Linux segment before physical zero is overwritten.
-	 * This keeps malformed images and DT reservation conflicts recoverable.
+	 * Validate every segment before anything is overwritten.  This keeps
+	 * malformed images and DT reservation conflicts recoverable.
 	 */
-	if (dtb) {
-		for (i = 0; i < ehdr.e_phnum; i++) {
-			res = FS_Seek(fd, (ssize_t)(ehdr.e_phoff + (i * ehdr.e_phentsize)));
-			if (res != (ssize_t)(ehdr.e_phoff + (i * ehdr.e_phentsize))) {
-				ret = ELF_ERR_FS_ERROR;
-				goto fail;
-			}
-			res = FS_Read(fd, &phdr, sizeof(phdr));
-			if (res != sizeof(phdr)) {
-				ret = ELF_ERR_FS_ERROR;
-				goto fail;
-			}
-			load = ELF_LoadPhdr(&phdr, true, &addr, &size, &off, &ret);
-			if (ret)
-				goto fail;
-			if (!load)
-				continue;
-			if (L_RangeReserved(dtb, phdr.p_paddr, phdr.p_memsz)) {
-				log_printf(LOG_ERROR, "Linux PT_LOAD %08x-%08x overlaps DT-reserved memory\r\n",
-					   phdr.p_paddr, phdr.p_paddr + phdr.p_memsz);
+	for (i = 0; i < ehdr.e_phnum; i++) {
+		res = FS_Seek(fd, (ssize_t)(ehdr.e_phoff + (i * ehdr.e_phentsize)));
+		if (res != (ssize_t)(ehdr.e_phoff + (i * ehdr.e_phentsize))) {
+			ret = ELF_ERR_FS_ERROR;
+			goto fail;
+		}
+		res = FS_Read(fd, &phdr, sizeof(phdr));
+		if (res != sizeof(phdr)) {
+			ret = ELF_ERR_FS_ERROR;
+			goto fail;
+		}
+		load = ELF_LoadPhdr(&phdr, dtb != NULL, &addr, &size, &off, &ret);
+		if (ret)
+			goto fail;
+		if (!load || !dtb)
+			continue;
+		if (L_RangeReserved(dtb, phdr.p_paddr, phdr.p_memsz)) {
+			log_printf(LOG_ERROR, "Linux PT_LOAD %08x-%08x overlaps DT-reserved memory\r\n",
+				   phdr.p_paddr, phdr.p_paddr + phdr.p_memsz);
+			ret = ELF_ERR_INVALID_EXEC;
+			goto fail;
+		}
+		if (ehdr.e_entry >= phdr.p_vaddr &&
+		    ehdr.e_entry - phdr.p_vaddr < phdr.p_memsz) {
+			u32 entryOff = ehdr.e_entry - phdr.p_vaddr;
+
+			if (phdr.p_paddr + entryOff < phdr.p_paddr) {
+				log_puts(LOG_ERROR, "Linux physical entry address overflows");
 				ret = ELF_ERR_INVALID_EXEC;
 				goto fail;
 			}
-			if (ehdr.e_entry >= phdr.p_vaddr &&
-			    ehdr.e_entry - phdr.p_vaddr < phdr.p_memsz) {
-				u32 entryOff = ehdr.e_entry - phdr.p_vaddr;
-
-				if (phdr.p_paddr + entryOff < phdr.p_paddr) {
-					log_puts(LOG_ERROR, "Linux physical entry address overflows");
-					ret = ELF_ERR_INVALID_EXEC;
-					goto fail;
-				}
-				linuxEntry = phdr.p_paddr + entryOff;
-				linuxEntryFound = true;
-			}
-			if (phdr.p_paddr <= 0xffffffffu - phdr.p_memsz &&
-			    phdr.p_paddr + phdr.p_memsz > linuxLoadEnd)
-				linuxLoadEnd = phdr.p_paddr + phdr.p_memsz;
+			linuxEntry = phdr.p_paddr + entryOff;
+			linuxEntryFound = true;
 		}
+		if (phdr.p_paddr <= 0xffffffffu - phdr.p_memsz &&
+		    phdr.p_paddr + phdr.p_memsz > linuxLoadEnd)
+			linuxLoadEnd = phdr.p_paddr + phdr.p_memsz;
+	}
+	if (dtb) {
 		if (!linuxEntryFound) {
 			log_printf(LOG_ERROR, "Linux entry %08x is not in a PT_LOAD segment\r\n", ehdr.e_entry);
 			ret = ELF_ERR_INVALID_EXEC;
@@ -428,6 +446,7 @@ static int _elfLoadFile(int fd, const void *dtb, const void *initrd, u32 initrdS
 		}
 		log_printf(LOG_VERBOSE, "Loading segment %d from offset %u to addr %08x, size %u\r\n", i, phdr.p_offset, (u32)(uintptr_t)addr, size);
 		loadStarted = true;
+		H_LowImageClobber(addr, phdr.p_memsz);
 		res = FS_Read(fd, addr, size);
 		if (res != (ssize_t)size) {
 			log_printf(LOG_ERROR, "FS_Read for segment %d returned: %zd\r\n", i, res);

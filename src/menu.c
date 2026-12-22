@@ -196,7 +196,7 @@ void UI_Init(void) {
 	/* coming back from MEM1 training: show the result, and don't boot anything meanwhile */
 	if (H_MemTrainHaveResult()) {
 		cancelAutoboot();
-		UI_Switch(&UI_MemTrainResultMenu);
+		UI_Switch(H_MemTrainResultMenu);
 	}
 	T_QueueRepeatingEvent(1000 * 1000, autobootEventCB, NULL);
 	T_QueueRepeatingEvent(10 * 1000, uiRedrawWrapper, NULL);

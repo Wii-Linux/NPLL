@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <npll/image.h>
 #include <npll/allocator.h>
 #include <npll/block.h>
 #include <npll/fs.h>
@@ -150,7 +151,7 @@ static bool waitMiniReady(u32 timeoutUs) {
 	return true;
 }
 
-void *H_WiiStageMINI(enum miniVariant variant) {
+static void *wiiStageMINI(enum miniVariant variant) {
 	const u8 *data;
 	uint size;
 	void *buf;
@@ -178,7 +179,7 @@ void *H_WiiStageMINI(enum miniVariant variant) {
 	return buf;
 }
 
-bool H_WiiJumpMINI(void *image) {
+static bool wiiJumpMINI(void *image) {
 	const u32 *hdr = image;
 
 	/* tell MINI to pretty please not reset us kthxbye */
@@ -499,7 +500,7 @@ static void freeIOSImage(void) {
 	iosImageVer = 0;
 }
 
-int H_WiiPreloadIOS(u32 iosVer) {
+static int wiiPreloadIOS(u32 iosVer) {
 	struct memRange avoid = { .start = IOS_IMAGE_PHYS, .size = IOS_IMAGE_MAX_SIZE };
 	struct filesystem *prevFS = FS_Mounted;
 	struct partition *prevPart = FS_MountedPartition;
@@ -627,7 +628,7 @@ out:
 	return ret;
 }
 
-int H_WiiPreloadChannel(u32 titleHi, u32 titleLo, u32 *iosVer) {
+static int wiiPreloadChannel(u32 titleHi, u32 titleLo, u32 *iosVer) {
 	struct filesystem *prevFS = FS_Mounted;
 	struct partition *prevPart = FS_MountedPartition;
 	void *tmdBuf = NULL;
@@ -720,7 +721,7 @@ static void jumpToIOSImage(u32 iosVer) {
 		panic("MINI JUMP to IOS failed");
 }
 
-void H_WiiReloadIOS(u32 iosVer) {
+static void wiiReloadIOS(u32 iosVer) {
 	int i = 0, ret;
 	u64 tb;
 
@@ -839,7 +840,7 @@ static void __attribute__((noreturn)) channelBootThread(void *data) {
 	panic("channel boot: title didn't start");
 }
 
-void __attribute__((noreturn)) H_WiiBootChannel(u32 titleHi, u32 titleLo, u32 iosVer) {
+static void __attribute__((noreturn)) wiiBootChannel(u32 titleHi, u32 titleLo, u32 iosVer) {
 	static struct channelBootArgs args;
 
 	args.titleHi = titleHi;
@@ -941,6 +942,15 @@ void __attribute__((noreturn)) H_InitWii(void) {
 
 	/* set plat ops */
 	H_PlatOps = &wiiPlatOps;
+
+	H_WiiStageMINI = wiiStageMINI;
+	H_WiiJumpMINI = wiiJumpMINI;
+	H_WiiReloadIOS = wiiReloadIOS;
+	H_WiiPreloadIOS = wiiPreloadIOS;
+	H_WiiPreloadChannel = wiiPreloadChannel;
+	H_WiiBootChannel = wiiBootChannel;
+	miniSetHooks();
+	memTrainSetHooks();
 
 	/* we want I/O to be on the AHB, where we expect it */
 	HW_AIPPROT |= AIPPROT_ENAHBIOPI;
@@ -1291,3 +1301,5 @@ out:
 	wiiPanic("I_InitCommon should not return");
 	__builtin_unreachable();
 }
+
+IMAGE_ENTRY(H_InitWii, NULL);

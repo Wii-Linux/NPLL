@@ -65,6 +65,9 @@ struct ipc_request_mini {
 	u32 args[6];
 };
 
+/* points the hooks below here */
+extern void miniSetHooks(void);
+
 enum MINI_Err {
 	MINI_OK,
 	MINI_BAD_INFOHDR_PTR,
@@ -78,13 +81,13 @@ enum MINI_Err {
  * Check if a valid infohdr is present in MEM2.
  * Does not require MINI_Init.
  */
-enum MINI_Err MINI_ValidInfoHdr(void);
+extern enum MINI_Err (*MINI_ValidInfoHdr)(void);
 
 /*
  * Initialize MINI IPC interface, only meant to be called by
  * the IPC core.
  */
-enum MINI_Err MINI_Init(void);
+extern enum MINI_Err (*MINI_Init)(void);
 
 /*
  * Post a message w/ va_args.  See MINI_IPCPost.
@@ -98,7 +101,7 @@ enum MINI_Err MINI_IPCVpost(u32 code, u32 tag, uint num_args, va_list args);
  * Returns MINI_NOT_INIT if not using MINI, or IPC not initialized.
  * Returns 0 on success.
  */
-enum MINI_Err MINI_IPCPost(u32 code, u32 tag, uint num_args, ...);
+extern enum MINI_Err (*MINI_IPCPost)(u32 code, u32 tag, uint num_args, ...);
 
 /*
  * Receive a message from Starlet, filling in 'req' with

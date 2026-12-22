@@ -2,9 +2,12 @@
  * NPLL - PowerPC Linux direct-entry boot support
  *
  * Copyright (C) 2026 Techflash
+ *
+ * The device tree half of this, along with libfdt, is a loadable image
+ * (IMG_fdt); loading files stays in the main binary.
  */
 
-#define MODULE "linux"
+#define MODULE linuxModule
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,23 +18,44 @@
 #include <npll/cache.h>
 #include <npll/console.h>
 #include <npll/fs.h>
+#include <npll/image.h>
+#include <npll/imgids.h>
 #include <npll/linux.h>
 #include <npll/log.h>
+#include <npll/resident.h>
 #include <npll/utils.h>
 #include <npll/wiimote.h>
 
+/* both halves log, so the name can't be a literal: it could end up in either */
+RESIDENT const char linuxModule[] = "linux";
+
 #define DTB_SLACK 2048u
-#define NETCFG_SIZE 0x1b5cu
 #define NETCFG_PATH "/shared2/sys/net/02/config.dat"
 static const u8 netcfgMagic[8] = {
 	'W', 'I', 'I', 'N', 'E', 'T', 'C', '\0'
 };
 
-static u8 *netcfg;
-static u8 netcfgTmp[NETCFG_SIZE];
-static bool netcfgLoaded = false;
+RESIDENT u8 *netcfg;
+RESIDENT bool netcfgLoaded = false;
 
-int L_LoadNetConfigDatFromSFFS(void) {
+RESIDENT int (*L_RelocateNetConfigDat)(const struct memRange *avoid, size_t avoidCount);
+RESIDENT int (*L_CollectReserved)(const void *fdt, struct memRange *ranges, size_t capacity, size_t *count);
+RESIDENT bool (*L_RangeReserved)(const void *fdt, u32 start, u32 size);
+RESIDENT int (*L_PrepareDTB)(struct linuxBootFiles *files, const char *cmdline);
+
+RESIDENT int L_LoadDTBSupport(void) {
+	int ret = D_ImageLoad(IMG_fdt);
+
+	if (!ret)
+		D_ImageInit(IMG_fdt)();
+	return ret;
+}
+
+RESIDENT void L_UnloadDTBSupport(void) {
+	D_ImageUnload(IMG_fdt);
+}
+
+RESIDENT int L_LoadNetConfigDatFromSFFS(void) {
 	ssize_t size;
 	int fd = FS_Open(NETCFG_PATH);
 
@@ -56,7 +80,7 @@ int L_LoadNetConfigDatFromSFFS(void) {
 	return 0;
 }
 
-int L_RelocateNetConfigDat(const struct memRange *avoid, size_t avoidCount) {
+static int relocateNetConfigDat(const struct memRange *avoid, size_t avoidCount) {
 	u8 *relocated;
 
 	if (!netcfgLoaded)
@@ -75,7 +99,7 @@ int L_RelocateNetConfigDat(const struct memRange *avoid, size_t avoidCount) {
 }
 
 
-static int loadAuxFile(int fd, enum pool_idx pool, void **dataOut, u32 extra, u32 *sizeOut, const struct memRange *avoid, size_t avoidCount) {
+RESIDENT static int loadAuxFile(int fd, enum pool_idx pool, void **dataOut, u32 extra, u32 *sizeOut, const struct memRange *avoid, size_t avoidCount) {
 	ssize_t size, got;
 	void *data;
 
@@ -108,11 +132,11 @@ static int loadAuxFile(int fd, enum pool_idx pool, void **dataOut, u32 extra, u3
 	return 0;
 }
 
-int L_LoadAuxFile(int fd, enum pool_idx pool, void **dataOut, u32 extra, u32 *sizeOut) {
+RESIDENT int L_LoadAuxFile(int fd, enum pool_idx pool, void **dataOut, u32 extra, u32 *sizeOut) {
 	return loadAuxFile(fd, pool, dataOut, extra, sizeOut, NULL, 0);
 }
 
-int L_LoadAuxFileAvoid(int fd, enum pool_idx pool, void **dataOut, u32 extra, u32 *sizeOut, const struct memRange *avoid, size_t avoidCount) {
+RESIDENT int L_LoadAuxFileAvoid(int fd, enum pool_idx pool, void **dataOut, u32 extra, u32 *sizeOut, const struct memRange *avoid, size_t avoidCount) {
 	return loadAuxFile(fd, pool, dataOut, extra, sizeOut, avoid, avoidCount);
 }
 
@@ -179,7 +203,7 @@ static int readNodeCellCount(const void *fdt, int node, const char *wanted, int 
 	}
 }
 
-int L_CollectReserved(const void *fdt, struct memRange *ranges, size_t capacity, size_t *count) {
+static int collectReserved(const void *fdt, struct memRange *ranges, size_t capacity, size_t *count) {
 	const struct fdt_property *prop;
 	const fdt32_t *reg;
 	const char *name;
@@ -294,7 +318,7 @@ int L_CollectReserved(const void *fdt, struct memRange *ranges, size_t capacity,
 	return 0;
 }
 
-bool L_RangeReserved(const void *fdt, u32 start, u32 size) {
+static bool rangeReserved(const void *fdt, u32 start, u32 size) {
 	struct memRange ranges[64];
 	u32 end, rangeEnd;
 	size_t count, i;
@@ -303,9 +327,9 @@ bool L_RangeReserved(const void *fdt, u32 start, u32 size) {
 	if (!size || start > 0xffffffffu - size)
 		return true;
 
-	ret = L_CollectReserved(fdt, ranges, 64, &count);
+	ret = collectReserved(fdt, ranges, 64, &count);
 	if (ret) {
-		log_printf(LOG_ERROR, "L_CollectReserved failed: %d (%s)\r\n", ret, fdt_strerror(ret));
+		log_printf(LOG_ERROR, "collectReserved failed: %d (%s)\r\n", ret, fdt_strerror(ret));
 		return true;
 	}
 
@@ -457,7 +481,7 @@ static int fixupCompatibility(void *fdt) {
 	return node == -FDT_ERR_NOTFOUND ? 0 : node;
 }
 
-int L_PrepareDTB(struct linuxBootFiles *files, const char *cmdline) {
+static int prepareDTB(struct linuxBootFiles *files, const char *cmdline) {
 	void *fdt;
 	u32 capacity, initrdStart, initrdEnd;
 	int chosen, reserved, netcfgNode, ret;
@@ -568,3 +592,12 @@ fail:
 	log_printf(LOG_ERROR, "device tree preparation failed: %s\r\n", fdt_strerror(ret));
 	return ret;
 }
+
+static void fdtInit(void) {
+	L_RelocateNetConfigDat = relocateNetConfigDat;
+	L_CollectReserved = collectReserved;
+	L_RangeReserved = rangeReserved;
+	L_PrepareDTB = prepareDTB;
+}
+
+IMAGE_ENTRY(fdtInit, NULL);

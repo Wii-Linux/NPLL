@@ -14,10 +14,11 @@
 #include <npll/hollywood/otp.h>
 #include <npll/soc.h>
 #include <npll/irq.h>
+#include <npll/resident.h>
 #include <npll/utils.h>
 
-static REGISTER_DRIVER(otpDrv);
-struct otp H_OTPContents;
+REGISTER_DRIVER(otpDrv);
+RESIDENT struct otp H_OTPContents;
 
 static void otpInit(void) {
 	uint maxBank, bank, off;
@@ -48,11 +49,12 @@ static void otpCleanup(void) {
 	otpDrv.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(otpDrv) = {
+REGISTER_DRIVER(otpDrv) = {
 	.name = "Hollywood/Latte OTP / eFuse Memory",
 	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_OTHER,
-	.init = otpInit,
-	.cleanup = otpCleanup
+	.image = IMG_otp
 };
+
+IMAGE_ENTRY(otpInit, otpCleanup);

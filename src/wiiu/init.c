@@ -6,6 +6,7 @@
 
 #define MODULE "WiiU"
 
+#include <npll/image.h>
 #include <npll/types.h>
 #include <npll/soc.h>
 #include <npll/console.h>
@@ -227,3 +228,5 @@ void __attribute__((noreturn)) H_InitWiiU(void) {
 	wiiuPanic("I_InitCommon should not return");
 	__builtin_unreachable();
 }
+
+IMAGE_ENTRY(H_InitWiiU, NULL);

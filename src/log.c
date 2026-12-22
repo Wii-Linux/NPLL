@@ -170,7 +170,7 @@ void L_Init(void) {
 
 	/* Follow the relocated MEM1 image, including 48 MiB devkits. */
 	if ((uintptr_t)&__reloc_dest_start < MEM2_CACHED_BASE) {
-		memlogStart = (char *)((uintptr_t)&__reloc_dest_start + 0x000c0000);
+		memlogStart = (char *)((uintptr_t)&__reloc_dest_start + 0x00060000);
 		memlogNext = memlogStart;
 	}
 	/*memlogWriteStr("In-Memory logger is now active\r\n"); */

@@ -25,7 +25,7 @@
 #include <npll/utils.h>
 #include "sdmmc/sdhc.h"
 
-static REGISTER_DRIVER(sdmmcDrv);
+REGISTER_DRIVER(sdmmcDrv);
 /* 4 max HCs (SDHCI0-3), 2 max cards (SD on SDHCI0, eMMC on SDHCI2) */
 static sdio_host_dev_t sdioDev[4];
 static mmc_card_t mmcDev[2];
@@ -373,11 +373,12 @@ static void sdmmcCleanup(void) {
 	sdmmcDrv.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(sdmmcDrv) = {
+REGISTER_DRIVER(sdmmcDrv) = {
 	.name = "Hollywood/Latte SDMMC",
 	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_BLOCK,
-	.init = sdmmcInit,
-	.cleanup = sdmmcCleanup
+	.image = IMG_sdmmc
 };
+
+IMAGE_ENTRY(sdmmcInit, sdmmcCleanup);

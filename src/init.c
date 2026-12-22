@@ -11,6 +11,7 @@
 #include <npll/drivers.h>
 #include <npll/exceptions.h>
 #include <npll/fs.h>
+#include <npll/image.h>
 #include <npll/init.h>
 #include <npll/irq.h>
 #include <npll/log_internal.h>
@@ -30,6 +31,17 @@ u32 H_MEM1Size = MEM1_SIZE_GCN;
 u32 H_MEM2Size = 0;
 
 extern void mainLoop(void);
+
+/* bring in the code for the console we detected, and hand over to it */
+static void __attribute__((noreturn)) loadPlatform(enum imageId id) {
+	void (*entry)(void);
+
+	/* nothing to panic through yet */
+	if (D_ImageLoadBoot(id) || !(entry = D_ImageInit(id)))
+		while (1);
+	entry();
+	__builtin_unreachable();
+}
 
 void __attribute__((noreturn)) init(void) {
 	u32 hw_version, lt_chiprevid;
@@ -83,7 +95,7 @@ void __attribute__((noreturn)) init(void) {
 			"Detected hardware: Nintendo GameCube (DOL-001/DOL-101/NR Reader/NPDP Reader)" : "Detected hardware: Nintendo GameCube (unknown)");
 		T_Init();
 		CPU_Init();
-		H_InitGameCube();
+		loadPlatform(IMG_gcn);
 		__builtin_unreachable();
 	}
 
@@ -105,7 +117,7 @@ detectedWii:
 		H_ConsoleInfo.wii.variant = (hw_version & 0xf0) == 0x20 ? WII_VARIANT_ANY_BW : WII_VARIANT_ANY_HW;
 		T_Init();
 		CPU_Init();
-		H_InitWii();
+		loadPlatform(IMG_wii);
 		__builtin_unreachable();
 	}
 
@@ -125,7 +137,7 @@ detectedWii:
 		_log_puts(LOG_INFO, "INIT", "Detected hardware: Nintendo Wii U (native)");
 		T_Init();
 		CPU_Init();
-		H_InitWiiU();
+		loadPlatform(IMG_wiiu);
 		__builtin_unreachable();
 	}
 	else {
@@ -146,9 +158,9 @@ void __attribute__((noreturn)) I_InitCommon(void) {
 	E_Init();
 	IRQ_Init();
 	IRQ_Enable();
+	D_PruneImages();
 	M_Init();
 	TH_Init();
-	USB_Init();
 	B_Init();
 	FS_Init();
 	UI_Init();

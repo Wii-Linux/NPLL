@@ -16,7 +16,7 @@
 #include <npll/timer.h>
 #include <npll/thread.h>
 
-static REGISTER_DRIVER(i2cEngDrv);
+REGISTER_DRIVER(i2cEngDrv);
 
 struct i2cMasterRegs {
 	vu32 ctrl;
@@ -228,11 +228,13 @@ static void i2cEngCleanup(void) {
 	i2cEngDrv.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(i2cEngDrv) = {
+REGISTER_DRIVER(i2cEngDrv) = {
 	.name = "Bollywood/Latte I2C engine",
 	.mask = DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_CRITICAL,
-	.init = i2cEngInit,
-	.cleanup = i2cEngCleanup,
+	.canUnload = true,
+	.image = IMG_i2ceng
 };
+
+IMAGE_ENTRY(i2cEngInit, i2cEngCleanup);

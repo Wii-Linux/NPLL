@@ -7,9 +7,11 @@
 #define MODULE "DRV"
 
 #include <npll/types.h>
+#include <npll/soc.h>
 #include <npll/block.h>
 #include <npll/drivers.h>
 #include <npll/fs.h>
+#include <npll/image.h>
 #include <npll/log.h>
 #include <npll/utils.h>
 #include <npll/irq.h>
@@ -34,6 +36,41 @@ static inline const char *D_StateToStr(enum driverState state) {
 	}
 }
 
+bool D_DriverLoad(struct driver *drv) {
+	if (drv->image == IMG_NONE)
+		return true;
+	/* tried before, and it's staying loaded in case init needs another go at it */
+	if (drv->init)
+		return true;
+	if (D_ImageLoad(drv->image)) {
+		drv->state = DRIVER_STATE_FAULTED;
+		return false;
+	}
+
+	drv->init = D_ImageInit(drv->image);
+	drv->cleanup = D_ImageCleanup(drv->image);
+	return true;
+}
+
+void D_DriverUnload(struct driver *drv) {
+	if (drv->image == IMG_NONE)
+		return;
+
+	drv->init = NULL;
+	drv->cleanup = NULL;
+	D_ImageUnload(drv->image);
+}
+
+/* run a driver's init, with its image loaded for as long as it can be needed */
+static void runInit(struct driver *drv) {
+	if (!D_DriverLoad(drv))
+		return;
+	drv->init();
+	/* nothing is left running from it, nothing will call into it */
+	if (drv->canUnload && (drv->state == DRIVER_STATE_NO_HARDWARE || drv->state == DRIVER_STATE_FAULTED))
+		D_DriverUnload(drv);
+}
+
 static void initWorker(void *arg) {
 	struct driver *driver = arg;
 	bool enabled;
@@ -43,7 +80,7 @@ static void initWorker(void *arg) {
 		mountInitStarted = true;
 		TH_Wake(&mountInitStarted);
 	}
-	driver->init();
+	runInit(driver);
 	if (driver->initOwnsMount)
 		FS_Unlock();
 	log_printf(LOG_INFO, "Driver %s now in state: %s\r\n", driver->name, D_StateToStr(driver->state));
@@ -63,6 +100,23 @@ void D_WaitForInit(void) {
 	D_Initializing = false;
 }
 
+void D_Nop(void) {
+}
+
+void D_PruneImages(void) {
+	bool drop[IMG_COUNT] = { false };
+	struct driver *drv;
+
+	for (drv = __drivers_start; drv < __drivers_end; drv++)
+		if (drv->image != IMG_NONE && !(drv->mask & D_DriverMask))
+			drop[drv->image] = true;
+
+	drop[IMG_gcn] = H_ConsoleInfo.hwCfg != CONSOLE_TYPE_GAMECUBE;
+	drop[IMG_wii] = H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII;
+	drop[IMG_wiiu] = H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U;
+	D_ImagePrune(drop);
+}
+
 void D_Init(void) {
 	int curType, firstType, lastType;
 	struct driver *curDriver;
@@ -77,7 +131,7 @@ void D_Init(void) {
 	for (; curType <= lastType; curType++) {
 		if (curType == DRIVER_TYPE_BLOCK) {
 			for (curDriver = __drivers_start; curDriver < __drivers_end; curDriver++) {
-				if (!curDriver->initOwnsMount || !(curDriver->mask & D_DriverMask) || curDriver->state != DRIVER_STATE_NOT_READY)
+				if (!curDriver->initOwnsMount || curDriver->onDemand || !(curDriver->mask & D_DriverMask) || curDriver->state != DRIVER_STATE_NOT_READY)
 					continue;
 
 				log_printf(LOG_VERBOSE, "Initializing driver: %s\r\n", curDriver->name);
@@ -109,8 +163,8 @@ void D_Init(void) {
 				goto noload;
 			}
 
-			/* not valid on this platform */
-			if (!(curDriver->mask & D_DriverMask))
+			/* not valid on this platform, or not ours to load */
+			if (!(curDriver->mask & D_DriverMask) || curDriver->onDemand)
 				goto noload;
 
 			/* make sure it's the right time to try / try again to load it */
@@ -123,7 +177,7 @@ void D_Init(void) {
 					T_QueueEvent(0, initWorker, curDriver);
 				}
 				else {
-					curDriver->init();
+					runInit(curDriver);
 					log_printf(LOG_INFO, "Driver %s now in state: %s\r\n", curDriver->name, D_StateToStr(curDriver->state));
 				}
 			}

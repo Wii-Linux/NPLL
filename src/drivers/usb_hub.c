@@ -27,7 +27,7 @@ struct usbHub {
 	bool errorLogged;
 };
 
-static REGISTER_DRIVER(usbHubTopDriver);
+REGISTER_DRIVER(usbHubTopDriver);
 static struct usbHub hubs[USB_MAX_HUBS];
 
 static int hubControl(struct usbHub *hub, u8 type, u8 request, u16 value, u16 index, void *data, u16 length) {
@@ -299,6 +299,11 @@ static struct usbDriver hubDriver = {
 };
 
 static void usbHubInit(void) {
+	if (usbCoreDrv.state != DRIVER_STATE_READY) {
+		usbHubTopDriver.state = DRIVER_STATE_NEED_DEP;
+		return;
+	}
+
 	memset(hubs, 0, sizeof(hubs));
 	if (USB_RegisterDriver(&hubDriver)) {
 		usbHubTopDriver.state = DRIVER_STATE_FAULTED;
@@ -315,11 +320,12 @@ static void usbHubCleanup(void) {
 	usbHubTopDriver.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(usbHubTopDriver) = {
+REGISTER_DRIVER(usbHubTopDriver) = {
 	.name = "USB hubs",
 	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_OTHER,
-	.init = usbHubInit,
-	.cleanup = usbHubCleanup,
+	.image = IMG_usbhub
 };
+
+IMAGE_ENTRY(usbHubInit, usbHubCleanup);

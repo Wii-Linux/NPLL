@@ -44,7 +44,7 @@
 #include <npll/wii_configs.h>
 #include "../fs/sffs.h"
 
-static REGISTER_DRIVER(nandDrv);
+REGISTER_DRIVER(nandDrv);
 #define NAND_ECC_SIZE 64
 #define NAND_PAGE_SIZE 2048
 #define NAND_SIZE (512 * 1024 * 1024)
@@ -430,7 +430,10 @@ static void nandInit(void) {
 		 * the MLC WFS reads through it so recent (SCFM-only) writes are seen.
 		 * Non-fatal: without it, MLC reads fall back to the (stale) eMMC.
 		 */
-		ret = S_SCFMLoadFile("scfm.img");
+		if (scfmDrv.state == DRIVER_STATE_READY && FS_Mounted == &FS_SFFS)
+			ret = S_SCFMLoadFile("scfm.img");
+		else
+			ret = -ENODEV;
 		if (ret)
 			log_printf(LOG_ERROR, "SCFM load failed (%d); MLC view will be stale\r\n", ret);
 
@@ -480,12 +483,13 @@ static void nandCleanup(void) {
 	nandDrv.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(nandDrv) = {
+REGISTER_DRIVER(nandDrv) = {
 	.name = "Hollywood/Latte NAND Interface",
 	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_BLOCK,
 	.initOwnsMount = true,
-	.init = nandInit,
-	.cleanup = nandCleanup
+	.image = IMG_nand
 };
+
+IMAGE_ENTRY(nandInit, nandCleanup);

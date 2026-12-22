@@ -15,7 +15,7 @@
 #include <npll/timer.h>
 #include <npll/types.h>
 
-static REGISTER_DRIVER(rswDrv);
+REGISTER_DRIVER(rswDrv);
 
 /* the reset button is bouncy, need to account for this */
 #define DEBOUNCE_US (33 * 1000)
@@ -93,11 +93,12 @@ static void rswCleanup(void) {
 	rswDrv.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(rswDrv) = {
+REGISTER_DRIVER(rswDrv) = {
 	.name = "PI Reset Button",
 	.mask = DRIVER_ALLOW_WII, /* Wii U doesn't have it, GCN has it but we don't have other face buttons */
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_INPUT,
-	.init = rswInit,
-	.cleanup = rswCleanup
+	.image = IMG_rsw
 };
+
+IMAGE_ENTRY(rswInit, rswCleanup);

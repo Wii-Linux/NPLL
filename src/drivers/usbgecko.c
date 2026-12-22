@@ -21,7 +21,7 @@
 #include <npll/log.h>
 #include <string.h>
 
-static REGISTER_DRIVER(usbgeckoDrv);
+REGISTER_DRIVER(usbgeckoDrv);
 
 #define UG_LOAD_TIMEOUT_US (5 * 1000 * 1000)
 
@@ -361,10 +361,9 @@ static void usbgeckoEXIRemove(struct exi_device *dev) {
 	usbgeckoDrv.state = DRIVER_STATE_NO_HARDWARE;
 }
 
-struct exi_device_driver usbgeckoEXIDriver = {
-	.name = "USB Gecko",
-	.probe = usbgeckoEXIProbe,
-	.remove = usbgeckoEXIRemove,
+/* the EXI core finds this one by name, so it stays; the entry points are filled in by usbgeckoInit */
+RESIDENT struct exi_device_driver usbgeckoEXIDriver = {
+	.name = "USB Gecko"
 };
 
 static void usbgeckoInit(void) {
@@ -373,6 +372,8 @@ static void usbgeckoInit(void) {
 		return;
 	}
 
+	usbgeckoEXIDriver.probe = usbgeckoEXIProbe;
+	usbgeckoEXIDriver.remove = usbgeckoEXIRemove;
 	(void)H_EXIRegisterDriver(&usbgeckoEXIDriver);
 	if (usbgeckoDrv.state != DRIVER_STATE_READY)
 		usbgeckoDrv.state = DRIVER_STATE_NO_HARDWARE;
@@ -380,17 +381,20 @@ static void usbgeckoInit(void) {
 
 static void usbgeckoCleanup(void) {
 	H_EXIUnregisterDriver(&usbgeckoEXIDriver);
+	usbgeckoEXIDriver.probe = NULL;
+	usbgeckoEXIDriver.remove = NULL;
 	if (slot != (uint)-1)
 		O_RemoveDevice(&outDev);
 	slot = (uint)-1;
 	usbgeckoDrv.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(usbgeckoDrv) = {
+REGISTER_DRIVER(usbgeckoDrv) = {
 	.name = "USB Gecko",
 	.mask = DRIVER_ALLOW_ALL,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_CRITICAL,
-	.init = usbgeckoInit,
-	.cleanup = usbgeckoCleanup
+	.image = IMG_usbgecko
 };
+
+IMAGE_ENTRY(usbgeckoInit, usbgeckoCleanup);

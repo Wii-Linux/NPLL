@@ -1316,6 +1316,7 @@ static void npllBootLinux(struct npllEntry *ne) {
 	void *temporaryDTB = NULL;
 	size_t reservedCount = 0;
 	u32 dtbExtra, cmdlineFlags = 0;
+	bool dtbSupport = false;
 	enum pool_idx initrdPool = POOL_ANY;
 
 	memset(&files, 0, sizeof(files));
@@ -1324,6 +1325,12 @@ static void npllBootLinux(struct npllEntry *ne) {
 	IOStats_MarkStart();
 
 	if (ne->dtbPath) {
+		if (L_LoadDTBSupport()) {
+			log_puts(LOG_ERROR, "npllBootLinux: failed to load device tree support");
+			goto fail;
+		}
+		dtbSupport = true;
+
 		if (npllEnsureFS(&ne->dtbOrigin, ne->dtbPath, &path))
 			goto fail;
 
@@ -1409,6 +1416,8 @@ fail:
 	free(temporaryDTB);
 	free(files.dtb);
 	free(files.initrd);
+	if (dtbSupport)
+		L_UnloadDTBSupport();
 }
 
 static void npllBootELF(struct npllEntry *ne) {

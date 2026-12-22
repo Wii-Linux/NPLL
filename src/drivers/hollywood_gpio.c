@@ -17,7 +17,7 @@
 #include <npll/types.h>
 #include <npll/hollywood/gpio.h>
 
-static REGISTER_DRIVER(gpioDrv);
+REGISTER_DRIVER(gpioDrv);
 
 static u32 prevIn = 0;
 static const u32 gpioIrqMask = GPIO_POWER | GPIO_EJECT_BTN | GPIO_SLOT_IN;
@@ -87,13 +87,14 @@ static void gpioIRQHandler(enum irqDev dev) {
 /* BT breaks under IOS if we take all of the pins */
 #define GPIO_VWII_PINS (GPIO_POWER | GPIO_EJECT_BTN | GPIO_SLOT_IN | GPIO_SLOT_LED | GPIO_AVE_SCL | GPIO_AVE_SDA)
 
-static u32 origOwner;
-static bool ownerSaved;
+/* what H_GPIOReleaseForIOS needs, which has to work whether this driver is loaded or not */
+RESIDENT u32 gpioOrigOwner;
+RESIDENT bool gpioOwnerSaved;
 
-void H_GPIOReleaseForIOS(void) {
-	if (!ownerSaved)
+RESIDENT void H_GPIOReleaseForIOS(void) {
+	if (!gpioOwnerSaved)
 		return;
-	HW_GPIO_OWNER = origOwner;
+	HW_GPIO_OWNER = gpioOrigOwner;
 	sync();
 }
 
@@ -117,9 +118,9 @@ HW_GPIOB_IN, HW_GPIO_DIR, HW_GPIO_OUT, HW_GPIO_IN);
 
 	vWii = H_ConsoleInfo.physConsole == CONSOLE_TYPE_WII_U && H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII;
 	if (vWii) {
-		origOwner = HW_GPIO_OWNER;
-		ownerSaved = true;
-		HW_GPIO_OWNER = origOwner | GPIO_VWII_PINS;
+		gpioOrigOwner = HW_GPIO_OWNER;
+		gpioOwnerSaved = true;
+		HW_GPIO_OWNER = gpioOrigOwner | GPIO_VWII_PINS;
 	}
 	else
 		/* Broadway owns all */
@@ -175,11 +176,12 @@ static void gpioCleanup(void) {
 	gpioDrv.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(gpioDrv) = {
+REGISTER_DRIVER(gpioDrv) = {
 	.name = "Hollywood/Latte GPIO",
 	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_OTHER,
-	.init = gpioInit,
-	.cleanup = gpioCleanup
+	.image = IMG_gpio
 };
+
+IMAGE_ENTRY(gpioInit, gpioCleanup);

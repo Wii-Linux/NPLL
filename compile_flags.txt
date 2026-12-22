@@ -1,4 +1,5 @@
 -Iinclude
+-Ibuild/gen
 -Iexternal/dtc/libfdt
 -Iexternal/lwext4/include
 -nostdinc

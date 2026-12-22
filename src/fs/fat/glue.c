@@ -9,6 +9,8 @@
 #include <errno.h>
 #include <string.h>
 #include <npll/endian.h>
+#include <npll/drivers.h>
+#include <npll/resident.h>
 #include <npll/fs.h>
 #include <npll/log.h>
 #include <npll/partition.h>
@@ -75,7 +77,7 @@
 #define BS_BootCodeEx		120		/* exFAT: Boot code (390-byte) */
 
 /* 0:FAT/FAT32 VBR, 1:exFAT VBR, 2:Not FAT and valid BS, 3:Not FAT and invalid BS */
-static int check_fs (u8 *_vbr) {
+RESIDENT static int check_fs (u8 *_vbr) {
 	u16 w;
 	u8 b;
 	struct mbr *vbr = (struct mbr *)_vbr;
@@ -105,7 +107,7 @@ static int check_fs (u8 *_vbr) {
 }
 
 #define MAX_FILES 16
-struct filesystem FS_FAT, FS_exFAT;
+extern struct filesystem FS_FAT, FS_exFAT;
 extern struct partition *partitions[FF_VOLUMES];
 static FATFS fatfsObj;
 static FIL openFiles[MAX_FILES];
@@ -121,7 +123,7 @@ static int allocateFd(void) {
 	return -1;
 }
 
-static bool fatProbe(struct filesystem *fs, struct partition *part) {
+RESIDENT static bool fatProbe(struct filesystem *fs, struct partition *part) {
 	u8 ALIGN(32) vbr[512];
 	int ret;
 
@@ -321,34 +323,62 @@ static ssize_t fatGetSize(struct filesystem *fs, int fd) {
 }
 
 
-struct filesystem VISIBLE FS_FAT = {
+VISIBLE RESIDENT struct filesystem FS_FAT = {
 	.name = "FAT",
 	.drvData = NULL,
 	.probe = fatProbe,
-	.mount = fatMount,
-	.unmount = fatUnmount,
-	.open = fatOpen,
-	.create = fatCreate,
-	.close = fatClose,
-	.read = fatRead,
-	.write = fatWrite,
-	.seek = fatSeek,
-	.getSize = fatGetSize,
-	.flagMask = BLOCK_FLAG_STANDARD
+	.flagMask = BLOCK_FLAG_STANDARD,
+	.image = IMG_fat
 };
 
-struct filesystem VISIBLE FS_exFAT = {
+VISIBLE RESIDENT struct filesystem FS_exFAT = {
 	.name = "exFAT",
 	.drvData = NULL,
 	.probe = fatProbe,
-	.mount = fatMount,
-	.unmount = fatUnmount,
-	.open = fatOpen,
-	.create = fatCreate,
-	.close = fatClose,
-	.read = fatRead,
-	.write = fatWrite,
-	.seek = fatSeek,
-	.getSize = fatGetSize,
-	.flagMask = BLOCK_FLAG_STANDARD
+	.flagMask = BLOCK_FLAG_STANDARD,
+	.image = IMG_fat
 };
+
+static void fatImgInit(void) {
+	FS_exFAT.mount = fatMount;
+	FS_exFAT.unmount = fatUnmount;
+	FS_exFAT.open = fatOpen;
+	FS_exFAT.create = fatCreate;
+	FS_exFAT.close = fatClose;
+	FS_exFAT.read = fatRead;
+	FS_exFAT.write = fatWrite;
+	FS_exFAT.seek = fatSeek;
+	FS_exFAT.getSize = fatGetSize;
+	FS_FAT.mount = fatMount;
+	FS_FAT.unmount = fatUnmount;
+	FS_FAT.open = fatOpen;
+	FS_FAT.create = fatCreate;
+	FS_FAT.close = fatClose;
+	FS_FAT.read = fatRead;
+	FS_FAT.write = fatWrite;
+	FS_FAT.seek = fatSeek;
+	FS_FAT.getSize = fatGetSize;
+}
+
+static void fatImgCleanup(void) {
+	FS_exFAT.mount = NULL;
+	FS_exFAT.unmount = NULL;
+	FS_exFAT.open = NULL;
+	FS_exFAT.create = NULL;
+	FS_exFAT.close = NULL;
+	FS_exFAT.read = NULL;
+	FS_exFAT.write = NULL;
+	FS_exFAT.seek = NULL;
+	FS_exFAT.getSize = NULL;
+	FS_FAT.mount = NULL;
+	FS_FAT.unmount = NULL;
+	FS_FAT.open = NULL;
+	FS_FAT.create = NULL;
+	FS_FAT.close = NULL;
+	FS_FAT.read = NULL;
+	FS_FAT.write = NULL;
+	FS_FAT.seek = NULL;
+	FS_FAT.getSize = NULL;
+}
+
+IMAGE_ENTRY(fatImgInit, fatImgCleanup);

@@ -12,6 +12,8 @@
 #include <ext4_errno.h>
 #include <npll/block.h>
 #include <npll/endian.h>
+#include <npll/drivers.h>
+#include <npll/resident.h>
 #include <npll/fs.h>
 #include <npll/log.h>
 #include <npll/partition.h>
@@ -101,7 +103,7 @@ static int blockClose(struct ext4_blockdev *bdev) {
 	return EOK;
 }
 
-static bool ext4Probe(struct filesystem *fs, struct partition *part) {
+RESIDENT static bool ext4Probe(struct filesystem *fs, struct partition *part) {
 	u8 ALIGN(32) sb[EXT_SUPERBLOCK_MAGIC_OFFSET + sizeof(u16)];
 	u16 magic;
 	ssize_t ret;
@@ -306,18 +308,36 @@ static ssize_t ext4GetSize(struct filesystem *fs, int fd) {
 	return (ssize_t)size;
 }
 
-struct filesystem VISIBLE FS_EXT4 = {
+VISIBLE RESIDENT struct filesystem FS_EXT4 = {
 	.name = "ext2/3/4",
 	.drvData = NULL,
 	.probe = ext4Probe,
-	.mount = ext4Mount,
-	.unmount = ext4Unmount,
-	.open = ext4Open,
-	.create = ext4Create,
-	.close = ext4Close,
-	.read = ext4Read,
-	.write = ext4Write,
-	.seek = ext4Seek,
-	.getSize = ext4GetSize,
-	.flagMask = BLOCK_FLAG_STANDARD
+	.flagMask = BLOCK_FLAG_STANDARD,
+	.image = IMG_ext4
 };
+
+static void ext4ImgInit(void) {
+	FS_EXT4.mount = ext4Mount;
+	FS_EXT4.unmount = ext4Unmount;
+	FS_EXT4.open = ext4Open;
+	FS_EXT4.create = ext4Create;
+	FS_EXT4.close = ext4Close;
+	FS_EXT4.read = ext4Read;
+	FS_EXT4.write = ext4Write;
+	FS_EXT4.seek = ext4Seek;
+	FS_EXT4.getSize = ext4GetSize;
+}
+
+static void ext4ImgCleanup(void) {
+	FS_EXT4.mount = NULL;
+	FS_EXT4.unmount = NULL;
+	FS_EXT4.open = NULL;
+	FS_EXT4.create = NULL;
+	FS_EXT4.close = NULL;
+	FS_EXT4.read = NULL;
+	FS_EXT4.write = NULL;
+	FS_EXT4.seek = NULL;
+	FS_EXT4.getSize = NULL;
+}
+
+IMAGE_ENTRY(ext4ImgInit, ext4ImgCleanup);

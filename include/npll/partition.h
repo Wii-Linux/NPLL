@@ -9,6 +9,8 @@
 
 #include <npll/types.h>
 
+struct filesystem;
+
 struct partition {
 	/* block device that contains this partition */
 	struct blockDevice *bdev;
@@ -27,6 +29,9 @@ struct partition {
 
 	/* detected filesystem name, retained after unmount, NULL if unknown */
 	const char *fsName;
+
+	/* the filesystem found on it, which stays loaded for as long as this does (see FS_Probe) */
+	struct filesystem *fs;
 };
 
 /* https://en.wikipedia.org/wiki/Partition_type#List_of_partition_IDs */

@@ -10,6 +10,8 @@
 #include <npll/allocator.h>
 #include <npll/block.h>
 #include <npll/endian.h>
+#include <npll/drivers.h>
+#include <npll/resident.h>
 #include <npll/fs.h>
 #include <npll/log.h>
 #include <npll/partition.h>
@@ -36,7 +38,6 @@
 #define FLAGS_FINAL_REC BIT(7)
 
 struct iso9660VolDesc;
-static struct iso9660VolDesc pvd ALIGN(32);
 
 static u32 rootSz;
 static void *root;
@@ -162,6 +163,9 @@ struct iso9660VolDesc {
 	} data;
 };
 
+/* filled in by the probe, which stays in the main binary, and used by everything else */
+RESIDENT struct iso9660VolDesc iso9660Pvd ALIGN(32);
+
 /*
  * Look for Rock Ridge NM entries in a directory record's System Use Area.
  * A name may be split across several consecutive NM entries.  Return 1 when
@@ -237,7 +241,7 @@ static int iso9660LookupAt(const char *name, struct iso9660DirRecordHdr *from, s
 		return -ERANGE;
 	}
 
-	if (from == &pvd.data.pvd.rootDirHdr)
+	if (from == &iso9660Pvd.data.pvd.rootDirHdr)
 		buf = root; /* use cached root dir */
 	else {
 		buf = M_PoolAlloc(POOL_ANY, dirLen, 32);
@@ -305,7 +309,7 @@ haveName:
 		if (!strcasecmp(fileName, name)) {
 			/*log_puts("Found it!!");*/
 			memcpy(out, rec, sizeof(struct iso9660DirRecordHdr));
-			if (from != &pvd.data.pvd.rootDirHdr)
+			if (from != &iso9660Pvd.data.pvd.rootDirHdr)
 				free(buf);
 			return 0;
 		}
@@ -315,7 +319,7 @@ cont:
 		off += rec->length;
 	}
 
-	if (from != &pvd.data.pvd.rootDirHdr)
+	if (from != &iso9660Pvd.data.pvd.rootDirHdr)
 		free(buf);
 	return -ENOENT;
 }
@@ -328,7 +332,7 @@ static int iso9660Lookup(const char *path, struct iso9660DirRecordHdr *out) {
 	int ret;
 	bool last = false;
 
-	cur = &pvd.data.pvd.rootDirHdr;
+	cur = &iso9660Pvd.data.pvd.rootDirHdr;
 
 	if (strlen(path) >= FILENAME_MAX)
 		return -EINVAL;
@@ -369,18 +373,18 @@ static int iso9660Lookup(const char *path, struct iso9660DirRecordHdr *out) {
 	return 0;
 }
 
-static bool iso9660Probe(struct filesystem *fs, struct partition *part) {
+RESIDENT static bool iso9660Probe(struct filesystem *fs, struct partition *part) {
 	int ret;
 	(void)fs;
 
 	/* that's where the PVD lives */
-	ret = readSects(part, &pvd, 1, 16);
+	ret = readSects(part, &iso9660Pvd, 1, 16);
 	if (ret != SECTOR_SIZE) {
 		log_printf(LOG_ERROR, "iso9660Probe: readSects failed: %d\r\n", ret);
 		return false;
 	}
 
-	if (memcmp(pvd.ident, ISO9660_PVD_IDENT, sizeof(pvd.ident))) {
+	if (memcmp(iso9660Pvd.ident, ISO9660_PVD_IDENT, sizeof(iso9660Pvd.ident))) {
 		log_puts(LOG_VERBOSE, "iso9660Probe: bad PVD ident");
 		return false;
 	}
@@ -394,7 +398,7 @@ static int iso9660Mount(struct filesystem *fs, struct partition *part) {
 	int ret;
 	(void)fs;
 
-	rootSz = pvd.data.pvd.rootDirHdr.dataLen.be;
+	rootSz = iso9660Pvd.data.pvd.rootDirHdr.dataLen.be;
 	if (rootSz > 512 * 1024) {
 		log_printf(LOG_ERROR, "iso9660Mount: Bogus root dir size: %u\r\n", rootSz);
 		return -ERANGE;
@@ -402,7 +406,7 @@ static int iso9660Mount(struct filesystem *fs, struct partition *part) {
 
 	/* 32B aligned for DMA */
 	root = M_PoolAlloc(POOL_ANY, rootSz, 32);
-	ret = B_Read(part, root, rootSz, pvd.data.pvd.rootDirHdr.locationOfExtent.be * SECTOR_SIZE);
+	ret = B_Read(part, root, rootSz, iso9660Pvd.data.pvd.rootDirHdr.locationOfExtent.be * SECTOR_SIZE);
 	if (ret != (int)rootSz) {
 		free(root);
 		log_printf(LOG_ERROR, "iso9660Mount: B_Read failed: %d\r\n", ret);
@@ -496,16 +500,32 @@ static ssize_t iso9660GetSize(struct filesystem *fs, int fd) {
 }
 
 
-struct filesystem FS_ISO9660 = {
+VISIBLE RESIDENT struct filesystem FS_ISO9660 = {
 	.name = "ISO9660",
 	.drvData = NULL,
 	.probe = iso9660Probe,
-	.mount = iso9660Mount,
-	.unmount = iso9660Unmount,
-	.open = iso9660Open,
-	.close = iso9660Close,
-	.read = iso9660Read,
-	.seek = iso9660Seek,
-	.getSize = iso9660GetSize,
-	.flagMask = BLOCK_FLAG_OPTICAL
+	.flagMask = BLOCK_FLAG_OPTICAL,
+	.image = IMG_iso9660
 };
+
+static void iso9660ImgInit(void) {
+	FS_ISO9660.mount = iso9660Mount;
+	FS_ISO9660.unmount = iso9660Unmount;
+	FS_ISO9660.open = iso9660Open;
+	FS_ISO9660.close = iso9660Close;
+	FS_ISO9660.read = iso9660Read;
+	FS_ISO9660.seek = iso9660Seek;
+	FS_ISO9660.getSize = iso9660GetSize;
+}
+
+static void iso9660ImgCleanup(void) {
+	FS_ISO9660.mount = NULL;
+	FS_ISO9660.unmount = NULL;
+	FS_ISO9660.open = NULL;
+	FS_ISO9660.close = NULL;
+	FS_ISO9660.read = NULL;
+	FS_ISO9660.seek = NULL;
+	FS_ISO9660.getSize = NULL;
+}
+
+IMAGE_ENTRY(iso9660ImgInit, iso9660ImgCleanup);

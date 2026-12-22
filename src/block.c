@@ -342,6 +342,7 @@ void B_Unregister(const struct blockDevice *bdev) {
 			FS_Unmount();
 
 		UI_DelPart(bdev->partitions[i]);
+		FS_ReleasePartition(bdev->partitions[i]);
 		if (bdev->probePartitions)
 			free(bdev->partitions[i]);
 	}

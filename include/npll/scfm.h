@@ -12,7 +12,10 @@
 #define _SCFM_H
 
 #include <npll/block.h>
+#include <npll/drivers.h>
 #include <npll/types.h>
+
+DECLARE_DRIVER(scfmDrv);
 
 /*
  * Read the SCFM metadata from the currently-mounted SLC SFFS and capture

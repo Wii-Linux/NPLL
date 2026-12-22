@@ -10,6 +10,7 @@
 #include <string.h>
 #include <npll/block.h>
 #include <npll/console.h>
+#include <npll/drivers.h>
 #include <npll/endian.h>
 #include <npll/fs.h>
 #include <npll/hollywood/aes.h>
@@ -103,7 +104,7 @@ struct sffs_superblock_header {
 
 static struct partition *mountedPart = NULL;
 static const struct sffsLayout *mountedLayout = NULL;
-static struct sffs_superblock *sb ALIGN(32);
+RESIDENT struct sffs_superblock *sffsSb ALIGN(32);
 struct sffsFdInfo {
 	bool open;
 	bool raw;	/* skip AES decryption (plaintext file, e.g. Wii U scfm.img) */
@@ -118,7 +119,7 @@ struct sffsFdInfo {
 static struct sffsFdInfo files[MAX_FILES];
 #define VALIDATE_FD(ret) if (fd < 0 || fd >= MAX_FILES || !files[fd].open) { return ret; }
 
-static const struct sffsLayout layouts[] = {
+RESIDENT static const struct sffsLayout layouts[] = {
 	{
 		.magic = { 'S', 'F', 'F', 'S' },
 		.superblockOffset = 0x3f600u,
@@ -169,7 +170,7 @@ static void sffsGetKey(u32 key[4]) {
 		memcpy(key, H_OTPContents.wii.nandKey, sizeof(H_OTPContents.wii.nandKey));
 }
 
-static int findNewestSuperblock(struct partition *part, const struct sffsLayout *layout, uint *off) {
+RESIDENT static int findNewestSuperblock(struct partition *part, const struct sffsLayout *layout, uint *off) {
 	uint offset, bestOffset = 0, bestGen = 0, i;
 	bool found = false;
 	ssize_t ret;
@@ -199,12 +200,12 @@ static int findNewestSuperblock(struct partition *part, const struct sffsLayout 
 		return -ENODEV;
 
 	*off = bestOffset;
-	sb = malloc(sizeof(*sb));
-	memcpy(sb, buf, sizeof(buf));
+	sffsSb = malloc(sizeof(*sffsSb));
+	memcpy(sffsSb, buf, sizeof(buf));
 	return 0;
 }
 
-static const struct sffsLayout *findLayout(struct partition *part, uint *off) {
+RESIDENT const struct sffsLayout *sffsFindLayout(struct partition *part, uint *off) {
 	uint i;
 	int ret;
 
@@ -247,7 +248,7 @@ static u16 sffsWalkCached(struct sffsFdInfo *file, u32 clusterIdx) {
 			cluster = CLUSTER_END;
 			break;
 		}
-		cluster = sb->fat[cluster];
+		cluster = sffsSb->fat[cluster];
 		idx++;
 	}
 	if (cluster >= SFFS_FAT_LEN)
@@ -258,7 +259,7 @@ static u16 sffsWalkCached(struct sffsFdInfo *file, u32 clusterIdx) {
 }
 
 static int sffsLookupEntry(const char *path, struct sffs_fst_entry **out) {
-	struct sffs_fst_entry *current = &sb->fst[0];
+	struct sffs_fst_entry *current = &sffsSb->fst[0];
 	const char *p = path;
 	char component[13], tmp[13];
 	uint i;
@@ -294,13 +295,13 @@ static int sffsLookupEntry(const char *path, struct sffs_fst_entry **out) {
 			p++;
 
 		/* search the children of `current` via the sibling list. */
-		current = &sb->fst[current->sub];
+		current = &sffsSb->fst[current->sub];
 		while (true) {
 			if (!memcmp(current->fileName, component, 12))
 				break;
 			if (current->sib >= SFFS_FST_LEN)
 				return -ENOENT;
-			current = &sb->fst[current->sib];
+			current = &sffsSb->fst[current->sib];
 		}
 	}
 
@@ -308,7 +309,7 @@ static int sffsLookupEntry(const char *path, struct sffs_fst_entry **out) {
 	return 0;
 }
 
-static bool sffsProbe(struct filesystem *fs, struct partition *part) {
+RESIDENT static bool sffsProbe(struct filesystem *fs, struct partition *part) {
 	uint off;
 	(void)fs;
 
@@ -316,7 +317,7 @@ static bool sffsProbe(struct filesystem *fs, struct partition *part) {
 	if ((part->size / NAND_PAGE_SIZE) < 0x3e000u)
 		return false;
 
-	return findLayout(part, &off) != NULL;
+	return sffsFindLayout(part, &off) != NULL;
 }
 
 static int sffsMount(struct filesystem *fs, struct partition *part) {
@@ -326,14 +327,14 @@ static int sffsMount(struct filesystem *fs, struct partition *part) {
 	uint i;
 	(void)fs;
 
-	layout = findLayout(part, &off);
+	layout = sffsFindLayout(part, &off);
 	if (!layout)
 		return -ENODEV;
 
-	log_printf(LOG_VERBOSE, "sffsMount: magic=%.4s off=%u, sb->genNum=%u\r\n", layout->magic, off, sb->genNum);
+	log_printf(LOG_VERBOSE, "sffsMount: magic=%.4s off=%u, sb->genNum=%u\r\n", layout->magic, off, sffsSb->genNum);
 	/* read the rest of it */
 	for (i = 0; i < 128; i++) {
-		ret = nandReadPage(part, ((void *)sb) + (i * NAND_PAGE_SIZE), NAND_PAGE_SIZE, off + i);
+		ret = nandReadPage(part, ((void *)sffsSb) + (i * NAND_PAGE_SIZE), NAND_PAGE_SIZE, off + i);
 		if (ret != NAND_PAGE_SIZE) {
 			log_printf(LOG_ERROR, "sffsMount: nandReadPage failed: %d\r\n", ret);
 			return -EIO;
@@ -545,7 +546,7 @@ int SFFS_Snapshot(int fd, struct sffsSnapshot *out) {
 			return -EIO;
 		}
 		chain[i] = cluster;
-		cluster = sb->fat[cluster];
+		cluster = sffsSb->fat[cluster];
 	}
 
 	out->part = mountedPart;
@@ -602,16 +603,31 @@ void SFFS_SnapshotFree(struct sffsSnapshot *snap) {
 	}
 }
 
-struct filesystem FS_SFFS = {
+VISIBLE RESIDENT struct filesystem FS_SFFS = {
 	.name = "SFFS",
-	.drvData = NULL,
 	.probe = sffsProbe,
-	.mount = sffsMount,
-	.unmount = sffsUnmount,
-	.open = sffsOpen,
-	.close = sffsClose,
-	.read = sffsRead,
-	.seek = sffsSeek,
-	.getSize = sffsGetSize,
-	.flagMask = BLOCK_FLAG_HLWD_NAND
+	.flagMask = BLOCK_FLAG_HLWD_NAND,
+	.image = IMG_sffs
 };
+
+static void sffsImgInit(void) {
+	FS_SFFS.mount = sffsMount;
+	FS_SFFS.unmount = sffsUnmount;
+	FS_SFFS.open = sffsOpen;
+	FS_SFFS.close = sffsClose;
+	FS_SFFS.read = sffsRead;
+	FS_SFFS.seek = sffsSeek;
+	FS_SFFS.getSize = sffsGetSize;
+}
+
+static void sffsImgCleanup(void) {
+	FS_SFFS.mount = NULL;
+	FS_SFFS.unmount = NULL;
+	FS_SFFS.open = NULL;
+	FS_SFFS.close = NULL;
+	FS_SFFS.read = NULL;
+	FS_SFFS.seek = NULL;
+	FS_SFFS.getSize = NULL;
+}
+
+IMAGE_ENTRY(sffsImgInit, sffsImgCleanup);

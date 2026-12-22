@@ -32,7 +32,7 @@
 #include <npll/utils.h>
 #include <npll/video.h>
 
-static REGISTER_DRIVER(viDrv);
+REGISTER_DRIVER(viDrv);
 
 #define YUYV_BYTES_PER_PIX 2
 #define VI_VERT_ALIGN      1
@@ -140,7 +140,7 @@ static volatile struct viRegs *regs = (volatile struct viRegs *)FLIPPER_VI_BASE;
 
 static enum viMode videoMode;
 static uint videoWidth, videoHeight;
-const char *H_VIMode;
+RESIDENT const char *H_VIMode;
 
 /*
  * Video mode timings.
@@ -1238,7 +1238,7 @@ static int viApplyMode(enum viMode desired) {
 	return result == VI_INIT_RESULT_SUCCESS ? 0 : -EOPNOTSUPP;
 }
 
-int H_VISetModeTier(enum viModeChoiceIdx tier, enum viMode mode) {
+static int viSetModeTier(enum viModeChoiceIdx tier, enum viMode mode) {
 	struct viModeChoice *best;
 	int ret;
 
@@ -1272,6 +1272,10 @@ int H_VISetModeTier(enum viModeChoiceIdx tier, enum viMode mode) {
 	return ret;
 }
 
+static void viDisable(void);
+static void viAnalogKill(void);
+static void viBlack(void);
+
 static void viDrvInit(void) {
 	enum viMode desired;
 	int ret;
@@ -1281,7 +1285,7 @@ static void viDrvInit(void) {
 	for (i = 0; i < 4; i++)
 		viDIBak[i] = regs->di[i];
 
-	H_VISetModeTier(VI_MODE_CHOICE_EARLY, viGuessEarlyMode());
+	viSetModeTier(VI_MODE_CHOICE_EARLY, viGuessEarlyMode());
 	desired = viGetBestMode()->mode;
 	ret = viApplyMode(desired);
 	if (ret) failedModes[desired] = true;
@@ -1291,18 +1295,22 @@ static void viDrvInit(void) {
 	}
 	viInitialized = true;
 	viWasUp = true;
+	H_VISetModeTier = viSetModeTier;
+	H_VIDisable = viDisable;
+	H_VIAnalogKill = viAnalogKill;
+	H_VIBlack = viBlack;
 	V_Register(&viVidInfo);
 	log_printf(LOG_INFO, "Chose video mode: %s (requested %s)\r\n", H_VIMode, viModeToStr(desired));
 	viDrv.state = DRIVER_STATE_READY;
 }
 
-void H_VIDisable(void) {
+static void viDisable(void) {
 	regs->dcr &= (u16)~VI_DCR_ENB;
 	sync();
 }
 
 /* kill the AVE's analog video output */
-void H_VIAnalogKill(void) {
+static void viAnalogKill(void) {
 	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII)
 		return;
 
@@ -1312,7 +1320,7 @@ void H_VIAnalogKill(void) {
 		log_puts(LOG_ERROR, "AVE-RVL: failed to disable analog output");
 }
 
-void H_VIBlack(void) {
+static void viBlack(void) {
 	if (!viWasUp)
 		return;
 
@@ -1321,6 +1329,8 @@ void H_VIBlack(void) {
 
 static void viDrvCleanup(void) {
 	uint i;
+
+	/* the hooks stay: they're still used to blank and stop the VI after this, on the way out */
 
 	/* nothing may render into or flush to our buffers past this point */
 	V_Unregister(&viVidInfo);
@@ -1336,11 +1346,12 @@ static void viDrvCleanup(void) {
 	viDrv.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(viDrv) = {
+REGISTER_DRIVER(viDrv) = {
 	.name = "Flipper/Hollywood Video Interface",
 	.state = DRIVER_STATE_NOT_READY,
 	.mask = DRIVER_ALLOW_GAMECUBE | DRIVER_ALLOW_WII,
-	.init = viDrvInit,
-	.cleanup = viDrvCleanup,
 	.type = DRIVER_TYPE_GFX,
+	.image = IMG_vi
 };
+
+IMAGE_ENTRY(viDrvInit, viDrvCleanup);

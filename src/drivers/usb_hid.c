@@ -69,7 +69,7 @@ struct usbDRHInterface {
 	bool errorLogged;
 };
 
-static REGISTER_DRIVER(usbHIDTopDriver);
+REGISTER_DRIVER(usbHIDTopDriver);
 static struct usbKeyboard keyboards[MAX_USB_KEYBOARDS];
 static struct {
 	struct usbDevice *device;
@@ -218,7 +218,7 @@ static int drhShutdownStationCount(struct usbDevice *dev, struct usbEndpoint *ou
 	return -ETIMEDOUT;
 }
 
-void USBHID_PowerOffDRC(void) {
+static void hidPowerOffDRC(void) {
 	static u16 transaction;
 	u8 command[12] ALIGN(32) = { 0x7e, 1, 0, 0, 0, 0, 4, 0x1a, 0, 0, 0, 0 };
 	struct usbDevice *dev;
@@ -696,7 +696,7 @@ static void drhRemove(struct usbInterface *interface) {
 	memset(&drh, 0, sizeof(drh));
 }
 
-static const struct usbDeviceId keyboardIds[] = {
+RESIDENT static const struct usbDeviceId keyboardIds[] = {
 	{
 		.interfaceClass = USB_CLASS_HID,
 		.interfaceSubclass = 1,
@@ -706,14 +706,13 @@ static const struct usbDeviceId keyboardIds[] = {
 	{ 0 }
 };
 
-static struct usbDriver keyboardDriver = {
+RESIDENT struct usbDriver usbKeyboardDriver = {
 	.name = "USB HID keyboard",
 	.ids = keyboardIds,
-	.probe = keyboardProbe,
-	.remove = keyboardRemove,
+	.owner = &usbHIDTopDriver,
 };
 
-static const struct usbDeviceId drhIds[] = {
+RESIDENT static const struct usbDeviceId drhIds[] = {
 	{
 		.vendor = USB_VENDOR_NINTENDO,
 		.product = USB_PRODUCT_WIIU_DRH,
@@ -725,43 +724,62 @@ static const struct usbDeviceId drhIds[] = {
 	{ 0 }
 };
 
-static struct usbDriver drhDriver = {
+RESIDENT struct usbDriver usbDRHDriver = {
 	.name = "Nintendo Wii U DRH",
 	.ids = drhIds,
-	.probe = drhProbe,
-	.remove = drhRemove,
+	.owner = &usbHIDTopDriver,
 };
 
+/* keeps the driver from being unloaded while it's in there */
+static void hidPowerOffDRCHook(void) {
+	usbHIDTopDriver.busy++;
+	hidPowerOffDRC();
+	usbHIDTopDriver.busy--;
+}
+
 static void usbHIDInit(void) {
+	if (usbCoreDrv.state != DRIVER_STATE_READY) {
+		usbHIDTopDriver.state = DRIVER_STATE_NEED_DEP;
+		return;
+	}
+
 	memset(keyboards, 0, sizeof(keyboards));
 	memset(&drh, 0, sizeof(drh));
-	if (USB_RegisterDriver(&drhDriver)) {
+	usbDRHDriver.probe = drhProbe;
+	usbDRHDriver.remove = drhRemove;
+	if (USB_RegisterDriver(&usbDRHDriver)) {
 		usbHIDTopDriver.state = DRIVER_STATE_FAULTED;
 		return;
 	}
-	if (USB_RegisterDriver(&keyboardDriver)) {
-		USB_UnregisterDriver(&drhDriver);
+	usbKeyboardDriver.probe = keyboardProbe;
+	usbKeyboardDriver.remove = keyboardRemove;
+	if (USB_RegisterDriver(&usbKeyboardDriver)) {
+		USB_UnregisterDriver(&usbDRHDriver);
 		usbHIDTopDriver.state = DRIVER_STATE_FAULTED;
 		return;
 	}
 	T_QueueRepeatingEvent(KEYBOARD_POLL_US, keyboardPoll, NULL);
+	USBHID_PowerOffDRC = hidPowerOffDRCHook;
 	usbHIDTopDriver.state = DRIVER_STATE_READY;
 }
 
 static void usbHIDCleanup(void) {
+	USBHID_PowerOffDRC = D_Nop;
 	T_CancelRepeatingEvent(keyboardPoll, NULL);
-	USB_UnregisterDriver(&keyboardDriver);
-	USB_UnregisterDriver(&drhDriver);
+	USB_UnregisterDriver(&usbKeyboardDriver);
+	USB_UnregisterDriver(&usbDRHDriver);
 	memset(keyboards, 0, sizeof(keyboards));
 	memset(&drh, 0, sizeof(drh));
 	usbHIDTopDriver.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(usbHIDTopDriver) = {
+REGISTER_DRIVER(usbHIDTopDriver) = {
 	.name = "USB HID",
 	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_INPUT,
-	.init = usbHIDInit,
-	.cleanup = usbHIDCleanup,
+	.onDemand = true,
+	.image = IMG_usbhid
 };
+
+IMAGE_ENTRY(usbHIDInit, usbHIDCleanup);

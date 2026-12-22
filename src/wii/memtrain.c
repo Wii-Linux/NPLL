@@ -20,6 +20,7 @@
 #include <npll/irq.h>
 #include <npll/log.h>
 #include <npll/log_internal.h>
+#include <npll/lowimage.h>
 #include <npll/memtrain.h>
 #include <npll/panic.h>
 #include <npll/thread.h>
@@ -42,9 +43,6 @@
 #define NPLL_ENTRY (MEM1_CACHED_BASE + 0x4000u)
 
 extern const u8 __memtrain_bin_start[], __memtrain_bin_end[];
-
-/* set by entry.S */
-u32 H_LowImageEnd;
 
 static struct mtResult result __attribute__((aligned(32)));
 static bool haveResult;
@@ -81,7 +79,7 @@ void H_MemTrainEarly(void) {
 	H_ConsoleInfo.wii.bootIOS = result.bootIOS;
 }
 
-bool H_MemTrainHaveResult(void) {
+static bool memTrainHaveResult(void) {
 	return haveResult;
 }
 
@@ -552,7 +550,7 @@ struct menu UI_MemTrainResultMenu = {
 	.init = resultInit,
 };
 
-void H_MemTrainBootDone(void) {
+static void memTrainBootDone(void) {
 	/* failures are left for the user to retry */
 	if (!haveResult || result.status != MT_STUCK || result.recorded || result.saveError)
 		return;
@@ -563,7 +561,7 @@ void H_MemTrainBootDone(void) {
 	TH_Resume();
 }
 
-void H_MemTrainLoadMap(void) {
+static void memTrainLoadMap(void) {
 	const struct pm_recovery_map *map = (const struct pm_recovery_map *)mapFile;
 	struct ipc_request_mini req;
 	ssize_t size, got, base;
@@ -616,4 +614,12 @@ void H_MemTrainLoadMap(void) {
 	}
 	log_printf(LOG_INFO, "MEM1 map loaded: suspend idle at %s, %u entries to repair\r\n",
 		   clockName(map->fxdiv), map->count);
+}
+
+void memTrainSetHooks(void) {
+	H_MemTrainHaveResult = memTrainHaveResult;
+	H_MemTrainBootDone = memTrainBootDone;
+	H_MemTrainLoadMap = memTrainLoadMap;
+	H_MemTrainMenu = &UI_MemTrainMenu;
+	H_MemTrainResultMenu = &UI_MemTrainResultMenu;
 }

@@ -133,7 +133,7 @@
 #define GCN_DISC_SIZE ((u64)712880 * DVD_BLOCK_SIZE)
 #define WII_SL_DISC_SIZE ((u64)2294912 * DVD_BLOCK_SIZE)
 
-static REGISTER_DRIVER(diDrv);
+REGISTER_DRIVER(diDrv);
 struct diRegs {
 	vu32 sr;
 	vu32 cvr;
@@ -162,7 +162,7 @@ enum diMediaState {
 	DI_MEDIA_UNKNOWN
 };
 
-struct diInquiryResponse H_DIInquiryResp ALIGN(32) = { 0 };
+RESIDENT struct diInquiryResponse H_DIInquiryResp ALIGN(32) = { 0 };
 
 struct discID {
 	u8 bytes[32];
@@ -1259,11 +1259,12 @@ static void diCleanup(void) {
 
 }
 
-static REGISTER_DRIVER(diDrv) = {
+REGISTER_DRIVER(diDrv) = {
 	.name = "Flipper/Hollywood Drive Interface",
 	.mask = DRIVER_ALLOW_GAMECUBE | DRIVER_ALLOW_WII,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_BLOCK,
-	.init = diInit,
-	.cleanup = diCleanup
+	.image = IMG_di
 };
+
+IMAGE_ENTRY(diInit, diCleanup);

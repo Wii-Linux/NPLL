@@ -18,6 +18,7 @@
 #include <string.h>
 #include <npll/allocator.h>
 #include <npll/block.h>
+#include <npll/drivers.h>
 #include <npll/endian.h>
 #include <npll/fs.h>
 #include <npll/log.h>
@@ -75,6 +76,11 @@ static struct {
 	u32 slotSize;
 	struct sffsSnapshot snap;
 } scfm;
+
+REGISTER_DRIVER(scfmDrv);
+
+/* set while the driver is up, so that the (universal) WFS probe can read the MLC without it */
+RESIDENT ssize_t (*S_SCFMReadHook)(struct blockDevice *bdev, void *buf, u64 off, size_t len);
 
 /*
  * If a whole-device MLC sector is live in the cache, set *fileOff to its byte
@@ -204,12 +210,16 @@ void S_SCFMClear(void) {
 	memset(&scfm, 0, sizeof(scfm));
 }
 
-ssize_t S_SCFMReadMLC(struct blockDevice *bdev, void *buf, u64 off, size_t len) {
+RESIDENT ssize_t S_SCFMReadMLC(struct blockDevice *bdev, void *buf, u64 off, size_t len) {
+	if (!bdev || !buf || (off & (SCFM_SECTOR_SIZE - 1)) || (len & (SCFM_SECTOR_SIZE - 1)))
+		return -EINVAL;
+	return S_SCFMReadHook ? S_SCFMReadHook(bdev, buf, off, len) : B_ReadDevice(bdev, buf, len, off);
+}
+
+static ssize_t scfmReadMLC(struct blockDevice *bdev, void *buf, u64 off, size_t len) {
 	u8 *out = buf;
 	u32 firstSect, numSect;
 
-	if (!bdev || !buf || (off & (SCFM_SECTOR_SIZE - 1)) || (len & (SCFM_SECTOR_SIZE - 1)))
-		return -EINVAL;
 	if (!scfm.active)
 		return B_ReadDevice(bdev, buf, len, off);
 
@@ -239,3 +249,18 @@ ssize_t S_SCFMReadMLC(struct blockDevice *bdev, void *buf, u64 off, size_t len) 
 	}
 	return (ssize_t)len;
 }
+
+static void scfmInit(void) {
+	S_SCFMReadHook = scfmReadMLC;
+	scfmDrv.state = DRIVER_STATE_READY;
+}
+
+REGISTER_DRIVER(scfmDrv) = {
+	.name = "Wii U MLC SCFM",
+	.mask = DRIVER_ALLOW_WIIU,
+	.state = DRIVER_STATE_NOT_READY,
+	.type = DRIVER_TYPE_CRITICAL,
+	.image = IMG_scfm
+};
+
+IMAGE_ENTRY(scfmInit, NULL);

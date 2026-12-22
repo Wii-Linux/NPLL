@@ -13,6 +13,7 @@
 #include <npll/input.h>
 #include <npll/irq.h>
 #include <npll/iostats.h>
+#include <npll/lowimage.h>
 #include <npll/log_internal.h>
 #include <npll/output.h>
 #include <npll/soc.h>
@@ -31,6 +32,9 @@ bool H_PreEntryMEM1 = false;
 void H_PrepareForExecEntry(void) {
 	int curType, firstType, lastType;
 	struct driver *curDriver;
+
+	/* an executable may already have written over the load image, and nothing new should be loaded now */
+	H_LowImageFreeze();
 
 	L_Method = LOG_METHOD_ALL_ODEV;
 	printf("\x1b[1;1H\x1b[2J");

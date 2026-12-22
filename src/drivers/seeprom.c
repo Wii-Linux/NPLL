@@ -15,11 +15,12 @@
 #include <npll/drivers.h>
 #include <npll/hollywood/gpio.h>
 #include <npll/hollywood/seeprom.h>
+#include <npll/resident.h>
 #include <npll/timer.h>
 #include <npll/types.h>
 
-static REGISTER_DRIVER(eepDrv);
-struct seeprom H_SEEPROMContents;
+REGISTER_DRIVER(eepDrv);
+RESIDENT struct seeprom H_SEEPROMContents;
 #define eepDelay() udelay(5)
 
 /*
@@ -127,10 +128,12 @@ static void eepInit(void) {
 	eepDrv.state = DRIVER_STATE_READY;
 }
 
-static REGISTER_DRIVER(eepDrv) = {
+REGISTER_DRIVER(eepDrv) = {
 	.name = "Atmel 93C56/93C66 SPI EEPROM",
 	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_OTHER,
-	.init = eepInit
+	.image = IMG_eep
 };
+
+IMAGE_ENTRY(eepInit, NULL);

@@ -20,7 +20,7 @@
 #include <npll/utils.h>
 #include <npll/hollywood/sha1.h>
 
-static REGISTER_DRIVER(sha1Drv);
+REGISTER_DRIVER(sha1Drv);
 struct sha1Regs {
 	vu32 ctrl;
 	vu32 src;
@@ -69,7 +69,7 @@ static int sha1Reset(void) {
 	return 0;
 }
 
-int H_SHA1Process(const void *in, u32 *out, size_t size) {
+static int sha1Process(const void *in, u32 *out, size_t size) {
 	int ret;
 	u64 tb;
 	u32 ctrl, elapsed, chunk;
@@ -153,20 +153,23 @@ static void sha1Init(void) {
 	}
 	IRQ_RegisterHandler(IRQDEV_SHA1, shaIRQ);
 	IRQ_Unmask(IRQDEV_SHA1);
+	H_SHA1Op = sha1Process;
 	sha1Drv.state = DRIVER_STATE_READY;
 }
 
 static void sha1Cleanup(void) {
+	H_SHA1Op = NULL;
 	IRQ_Mask(IRQDEV_SHA1);
 	sha1Reset();
 	sha1Drv.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(sha1Drv) = {
+REGISTER_DRIVER(sha1Drv) = {
 	.name = "Hollywood/Latte SHA-1 Engine",
 	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_OTHER,
-	.init = sha1Init,
-	.cleanup = sha1Cleanup
+	.image = IMG_sha1
 };
+
+IMAGE_ENTRY(sha1Init, sha1Cleanup);

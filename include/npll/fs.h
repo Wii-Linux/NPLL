@@ -8,6 +8,7 @@
 #define _FS_H
 
 #include <npll/block.h>
+#include <npll/imgids.h>
 #include <npll/partition.h>
 #include <npll/types.h>
 
@@ -85,6 +86,13 @@ struct filesystem {
 
 	/* mask of devices that can use this fs */
 	u32 flagMask;
+
+	/*
+	 * Where the code for everything above but name, flagMask and probe is,
+	 * IMG_NONE if it's all in the main binary.  The rest of the ops are NULL
+	 * until it's loaded, which FS_Probe does for a filesystem it has found.
+	 */
+	enum imageId image;
 };
 
 /* the currently mounted filesystem (NULL if none) */
@@ -121,6 +129,13 @@ extern void FS_Close(int fd);
 
 /* get the size of a file */
 extern ssize_t FS_GetSize(int fd);
+
+/*
+ * A partition is gone (or isn't what it was): its filesystem may not have to
+ * stay loaded for it anymore.  The filesystem is unloaded when no known
+ * partition has it, not when it's unmounted.
+ */
+extern void FS_ReleasePartition(struct partition *part);
 
 /* probe a partition and return the filesystem that it matches, or NULL if unknown / unsupported */
 extern struct filesystem *FS_Probe(struct partition *part);

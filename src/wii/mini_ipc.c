@@ -47,7 +47,7 @@ struct mini_state {
 static struct mini_state state;
 static bool initialized = false;
 
-enum MINI_Err MINI_ValidInfoHdr(void) {
+static enum MINI_Err miniValidInfoHdr(void) {
 	uintptr_t infohdr_ptr;
 	struct infohdr *infohdr;
 
@@ -76,7 +76,7 @@ enum MINI_Err MINI_ValidInfoHdr(void) {
 	return MINI_OK;
 }
 
-enum MINI_Err MINI_Init(void) {
+static enum MINI_Err miniInit(void) {
 	u32 ppcmsg;
 	uintptr_t infohdr_ptr;
 	struct ipc_request_mini req;
@@ -211,7 +211,7 @@ enum MINI_Err MINI_IPCVpost(u32 code, u32 tag, uint num_args, va_list args) {
 	return MINI_OK;
 }
 
-enum MINI_Err MINI_IPCPost(u32 code, u32 tag, uint num_args, ...) {
+static enum MINI_Err miniIPCPost(u32 code, u32 tag, uint num_args, ...) {
 	va_list args;
 	enum MINI_Err ret;
 	if (!initialized)
@@ -332,4 +332,10 @@ out:
 		va_end(args);
 
 	return error;
+}
+
+void miniSetHooks(void) {
+	MINI_ValidInfoHdr = miniValidInfoHdr;
+	MINI_Init = miniInit;
+	MINI_IPCPost = miniIPCPost;
 }

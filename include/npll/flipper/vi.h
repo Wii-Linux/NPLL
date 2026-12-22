@@ -35,12 +35,17 @@ enum viModeChoiceIdx {
 
 	VI_MODE_CHOICE_MAX
 };
-int H_VISetModeTier(enum viModeChoiceIdx tier, enum viMode mode);
+/*
+ * The video interface driver isn't always there (it's loadable, and a Wii U
+ * has no VI): the driver sets these while it can be used, and the calls below
+ * are no-ops, or succeed having done nothing, without it.
+ */
+extern int (*H_VISetModeTier)(enum viModeChoiceIdx tier, enum viMode mode);
 
 extern const char *H_VIMode;
 
-void H_VIDisable(void);
-void H_VIAnalogKill(void);
-void H_VIBlack(void);
+extern void (*H_VIDisable)(void);
+extern void (*H_VIAnalogKill)(void);
+extern void (*H_VIBlack)(void);
 
 #endif /* _FLIPPER_VI_H */

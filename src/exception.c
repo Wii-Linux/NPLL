@@ -17,6 +17,7 @@
 #include <npll/cpu.h>
 #include <npll/irq.h>
 #include <npll/log_internal.h>
+#include <npll/image.h>
 #include <npll/panic.h>
 #include <npll/timer.h>
 #include <npll/thread.h>
@@ -25,6 +26,16 @@
 
 extern char exception_entry_start, exception_entry_end;
 extern u32 exception_handler_hi, exception_handler_lo;
+
+/* say which loadable image an address is in, if it is in one */
+static void dump_image(const char *reg, u32 addr) {
+	u32 linkAddr;
+	bool loaded;
+	const char *name = D_ImageFind(addr, &linkAddr, &loaded);
+
+	if (name)
+		_log_cont_printf(LOG_FATAL, "      %s is in %simage %s, at 0x%08x\r\n", reg, loaded ? "" : "unloaded ", name, linkAddr);
+}
 
 static void dump_stack_trace(u32 *sp) {
 	u32 prev_sp, lr;
@@ -36,6 +47,7 @@ static void dump_stack_trace(u32 *sp) {
 		lr = sp[1];
 
 		_log_cont_printf(LOG_FATAL, "  #%d  SP=0x%08x  LR=0x%08x\r\n", depth, (u32)(uintptr_t)sp, lr);
+		dump_image("LR", lr);
 
 		// sanity checks
 		if (prev_sp <= (uintptr_t)sp || prev_sp == 0 || prev_sp == 0xffffffff)
@@ -94,6 +106,7 @@ void __attribute__((noreturn)) E_Handler(int exception) {
 	_log_cont_printf(LOG_FATAL, "%08x  %08x  %08x  %08x\r\n", frame->cr, frame->lr, frame->srr0, frame->dar);
 	_log_cont_printf(LOG_FATAL, "%08x  %08x  %08x  %08x\r\n", frame->xer, frame->ctr, frame->srr1, frame->dsisr);
 
+	dump_image("SRR0", frame->srr0);
 	dump_stack_trace((u32 *)sp);
 
 	panic("Got fatal exception");

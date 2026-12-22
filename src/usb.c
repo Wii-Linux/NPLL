@@ -13,6 +13,7 @@
 #include <npll/log.h>
 #include <npll/timer.h>
 #include <npll/thread.h>
+#include <npll/drivers.h>
 #include <npll/usb.h>
 
 static struct usbHostController *controllers;
@@ -39,9 +40,63 @@ void USB_UnlockTopology(void) {
 
 static void bindInterface(struct usbInterface *intf);
 
+static struct usbDriver *const classDrivers[] = {
+	&usbMassDriver, &usbKeyboardDriver, &usbDRHDriver, &usbBTDriver
+};
+/* the one being unloaded, and whether something matched it meanwhile */
+static struct driver *unloading;
+static bool missedBind;
+
+static bool classInUse(const struct driver *owner) {
+	uint i, j;
+
+	for (i = 0; i < USB_MAX_DEVICES; i++) {
+		if (!devices[i])
+			continue;
+		for (j = 0; j < devices[i]->numInterfaces; j++)
+			if (devices[i]->interfaces[j].driver && devices[i]->interfaces[j].driver->owner == owner)
+				return true;
+	}
+	return false;
+}
+
+/*
+ * Unload class drivers which no longer have a device.  This must not be called
+ * with the topology lock held: their timers take it, and cleanup waits for them.
+ */
+static void unloadClassDrivers(void) {
+	struct driver *owner;
+	uint i, j;
+
+	for (i = 0; i < sizeof(classDrivers) / sizeof(classDrivers[0]); i++) {
+		owner = classDrivers[i]->owner;
+		if (owner->state != DRIVER_STATE_READY || owner->busy || classInUse(owner))
+			continue;
+
+		log_printf(LOG_VERBOSE, "Unloading driver: %s\r\n", owner->name);
+		unloading = owner;
+		owner->cleanup();
+		D_DriverUnload(owner);
+		unloading = NULL;
+	}
+
+	if (!missedBind)
+		return;
+
+	missedBind = false;
+	USB_LockTopology();
+	for (i = 0; i < USB_MAX_DEVICES; i++) {
+		if (devices[i] && devices[i]->connected)
+			for (j = 0; j < devices[i]->numInterfaces; j++)
+				bindInterface(&devices[i]->interfaces[j]);
+	}
+	USB_UnlockTopology();
+}
+
 static void pollEvent(void *data) {
 	(void)data;
 	USB_Poll();
+	unloadClassDrivers();
 }
 
 static int transferError(enum usbTransferStatus status) {
@@ -462,7 +517,7 @@ int USB_EnumerateChild(struct usbDevice *parent, uint port,
 	return ret;
 }
 
-void USB_Init(void) {
+static void usbCoreReset(void) {
 	controllers = NULL;
 	drivers = NULL;
 	memset(devices, 0, sizeof(devices));
@@ -546,10 +601,24 @@ static int matchScore(const struct usbDeviceId *id, struct usbInterface *intf) {
 	return score;
 }
 
+/* init registers it, which gets it bound to whatever it matches */
+static void loadClassDriver(struct driver *owner) {
+	log_printf(LOG_VERBOSE, "Initializing driver: %s\r\n", owner->name);
+	if (!D_DriverLoad(owner))
+		return;
+
+	owner->state = DRIVER_STATE_INITIALIZING;
+	owner->init();
+	if (owner->state != DRIVER_STATE_READY)
+		D_DriverUnload(owner);
+}
+
 static void bindInterface(struct usbInterface *intf) {
+	struct driver *load = NULL;
 	struct usbDriver *drv, *best = NULL;
 	const struct usbDeviceId *id, *bestId = NULL;
 	int ret, score, bestScore = -1;
+	uint i;
 
 	if (intf->driver)
 		return;
@@ -565,14 +634,40 @@ static void bindInterface(struct usbInterface *intf) {
 		}
 	}
 
+	/* one which isn't loaded yet might do better than any which is */
+	for (i = 0; i < sizeof(classDrivers) / sizeof(classDrivers[0]); i++) {
+		for (id = classDrivers[i]->ids; id->matchFlags; id++) {
+			score = matchScore(id, intf);
+			if (score > bestScore) {
+				bestScore = score;
+				load = classDrivers[i]->owner;
+			}
+		}
+	}
+
+	if (unloading && (load == unloading || (best && best->owner == unloading))) {
+		missedBind = true;
+		return;
+	}
+	if (load && load->state == DRIVER_STATE_NOT_READY) {
+		loadClassDriver(load);
+		return;
+	}
+
 	if (best) {
+		/*
+		 * Claim it first: a probe can enumerate more devices (hubs do), and
+		 * a driver loaded for one of those goes over every unbound interface.
+		 * This also keeps the driver from being unloaded while it's probing.
+		 */
+		intf->driver = best;
 		ret = best->probe(intf, bestId);
-		if (!ret)
-			intf->driver = best;
-		else
+		if (ret) {
+			intf->driver = NULL;
 			log_printf(LOG_ERROR, "bus %u address %u interface %u: %s probe failed: %d\r\n",
 				intf->device->hc->bus, intf->device->address,
 				intf->descriptor.interfaceNumber, best->name, ret);
+		}
 	}
 }
 
@@ -793,7 +888,7 @@ int USB_ClearHalt(struct usbDevice *dev, struct usbEndpoint *ep) {
 	return ret < 0 ? ret : 0;
 }
 
-void USB_Start(void) {
+static void usbCoreStart(void) {
 	struct usbHostController *hc;
 
 	if (!initialized || started)
@@ -906,7 +1001,7 @@ acknowledge:
 	USB_UnlockTopology();
 }
 
-void USB_Shutdown(void) {
+static void usbCoreShutdown(void) {
 	struct usbHostController *hc;
 	struct usbHostController *stopOrder[USB_MAX_CONTROLLERS];
 	uint numControllers = 0;
@@ -933,3 +1028,26 @@ void USB_Shutdown(void) {
 	}
 	USB_UnlockTopology();
 }
+
+REGISTER_DRIVER(usbCoreDrv) = {
+	.name = "USB host core",
+	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
+	.state = DRIVER_STATE_NOT_READY,
+	.type = DRIVER_TYPE_CRITICAL,
+	.image = IMG_usb
+};
+
+static void usbCoreInit(void) {
+	usbCoreReset();
+	USB_Start = usbCoreStart;
+	USB_Shutdown = usbCoreShutdown;
+	usbCoreDrv.state = DRIVER_STATE_READY;
+}
+
+static void usbCoreCleanup(void) {
+	USB_Start = D_Nop;
+	USB_Shutdown = D_Nop;
+	usbCoreDrv.state = DRIVER_STATE_NOT_READY;
+}
+
+IMAGE_ENTRY(usbCoreInit, usbCoreCleanup);

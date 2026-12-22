@@ -19,8 +19,12 @@
 #include <npll/types.h>
 #include "sdmmc/sdspi.h"
 
-static REGISTER_DRIVER(sdgeckoDrv);
-struct exi_device_driver sdgeckoEXIDriver;
+REGISTER_DRIVER(sdgeckoDrv);
+
+/* the EXI core finds this one by name, so it stays; the entry points are filled in by sdgeckoInit */
+RESIDENT struct exi_device_driver sdgeckoEXIDriver = {
+	.name = "SDGecko"
+};
 
 struct sdgecko_slot {
 	uint channel;
@@ -245,6 +249,8 @@ static void sdgeckoInit(void) {
 
 	sdgeckoDrv.state = DRIVER_STATE_INITIALIZING;
 
+	sdgeckoEXIDriver.probe = sdgeckoProbeDevice;
+	sdgeckoEXIDriver.remove = sdgeckoRemoveDevice;
 	(void)H_EXIRegisterDriver(&sdgeckoEXIDriver);
 	sdgeckoUpdateDriverState();
 }
@@ -253,23 +259,20 @@ static void sdgeckoCleanup(void) {
 	uint i;
 
 	H_EXIUnregisterDriver(&sdgeckoEXIDriver);
+	sdgeckoEXIDriver.probe = NULL;
+	sdgeckoEXIDriver.remove = NULL;
 	for (i = 0; i < NUM_SDGECKO_SLOTS; i++)
 		sdgeckoRemove(i);
 
 	sdgeckoDrv.state = DRIVER_STATE_NOT_READY;
 }
 
-struct exi_device_driver sdgeckoEXIDriver = {
-	.name = "SDGecko",
-	.probe = sdgeckoProbeDevice,
-	.remove = sdgeckoRemoveDevice,
-};
-
-static REGISTER_DRIVER(sdgeckoDrv) = {
+REGISTER_DRIVER(sdgeckoDrv) = {
 	.name = "SDGecko",
 	.mask = DRIVER_ALLOW_ALL,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_BLOCK,
-	.init = sdgeckoInit,
-	.cleanup = sdgeckoCleanup
+	.image = IMG_sdgecko
 };
+
+IMAGE_ENTRY(sdgeckoInit, sdgeckoCleanup);

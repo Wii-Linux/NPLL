@@ -171,7 +171,7 @@ struct l2capHeader {
 	u16 cid;
 } __attribute__((packed));
 
-static REGISTER_DRIVER(btTopDriver);
+REGISTER_DRIVER(btTopDriver);
 static struct btAdapter adapter;
 static bool pairingKnown(const u8 *address);
 static void hciServiceQueue(void);
@@ -1006,7 +1006,7 @@ static void btPollLocked(void) {
 
 #define BT_SHUTDOWN_TIMEOUT_US 1000000u
 
-void WM_BluetoothDisconnectAll(void) {
+static void btDisconnectAll(void) {
 	u8 params[3];
 	u8 scan = 0;
 	uint i;
@@ -1139,7 +1139,7 @@ static void btRemove(struct usbInterface *interface) {
 	memset(&adapter, 0, sizeof(adapter));
 }
 
-static const struct usbDeviceId btIds[] = {
+RESIDENT static const struct usbDeviceId btIds[] = {
 	{
 		.vendor = BT_VENDOR_NINTENDO,
 		.product = BT_PRODUCT_INTERNAL,
@@ -1153,35 +1153,52 @@ static const struct usbDeviceId btIds[] = {
 	{ 0 }
 };
 
-static struct usbDriver btDriver = {
+RESIDENT struct usbDriver usbBTDriver = {
 	.name = "BCM2045A Bluetooth",
 	.ids = btIds,
-	.probe = btProbe,
-	.remove = btRemove,
+	.owner = &btTopDriver,
 };
 
+/* keeps the driver from being unloaded while it's in there */
+static void btDisconnectAllHook(void) {
+	btTopDriver.busy++;
+	btDisconnectAll();
+	btTopDriver.busy--;
+}
+
 static void btInit(void) {
+	if (usbCoreDrv.state != DRIVER_STATE_READY) {
+		btTopDriver.state = DRIVER_STATE_NEED_DEP;
+		return;
+	}
+
 	memset(&adapter, 0, sizeof(adapter));
-	if (USB_RegisterDriver(&btDriver)) {
+	usbBTDriver.probe = btProbe;
+	usbBTDriver.remove = btRemove;
+	if (USB_RegisterDriver(&usbBTDriver)) {
 		btTopDriver.state = DRIVER_STATE_FAULTED;
 		return;
 	}
 	T_QueueRepeatingEvent(BT_POLL_US, btPoll, NULL);
+	WM_BluetoothDisconnectAll = btDisconnectAllHook;
 	btTopDriver.state = DRIVER_STATE_READY;
 }
 
 static void btCleanup(void) {
+	WM_BluetoothDisconnectAll = D_Nop;
 	T_CancelRepeatingEvent(btPoll, NULL);
-	USB_UnregisterDriver(&btDriver);
+	USB_UnregisterDriver(&usbBTDriver);
 	memset(&adapter, 0, sizeof(adapter));
 	btTopDriver.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(btTopDriver) = {
+REGISTER_DRIVER(btTopDriver) = {
 	.name = "BCM2045A Bluetooth",
 	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_INPUT,
-	.init = btInit,
-	.cleanup = btCleanup,
+	.onDemand = true,
+	.image = IMG_usbbt
 };
+
+IMAGE_ENTRY(btInit, btCleanup);

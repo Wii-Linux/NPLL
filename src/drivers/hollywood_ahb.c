@@ -11,6 +11,7 @@
 #define MODULE "AHB"
 
 #include <npll/console.h>
+#include <npll/drivers.h>
 #include <npll/hollywood/ahb.h>
 #include <npll/irq.h>
 #include <npll/log.h>
@@ -18,6 +19,8 @@
 #include <npll/utils.h>
 
 #define FLUSH_TIMEOUT 1000000
+
+REGISTER_DRIVER(ahbDrv);
 
 void AHB_FlushTo(enum ahbClient client) {
 	u32 mask = BIT(client), val;
@@ -80,3 +83,18 @@ void AHB_FlushFrom(enum ahbClient client) {
 	if (i == FLUSH_TIMEOUT)
 		log_printf(LOG_WARNING, "flush 0x%x did not ack\r\n", req);
 }
+
+static void ahbInit(void) {
+	/* nothing to set up, the drivers which do DMA only need the helpers */
+	ahbDrv.state = DRIVER_STATE_READY;
+}
+
+REGISTER_DRIVER(ahbDrv) = {
+	.name = "Hollywood AHB",
+	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
+	.state = DRIVER_STATE_NOT_READY,
+	.type = DRIVER_TYPE_CRITICAL,
+	.image = IMG_ahb
+};
+
+IMAGE_ENTRY(ahbInit, NULL);

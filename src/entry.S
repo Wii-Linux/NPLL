@@ -273,6 +273,26 @@ _copyDone:
 	addi %r3, %r3, 4
 	b 5b
 6:
+	# Then the pointers of objects which were built without a .fixup of their own
+	# (the parts of loadable images which stay in the main binary): a count, then
+	# the linked address of each slot.
+	lis %r3, __corefix_start@h
+	ori %r3, %r3, __corefix_start@l
+	add %r3, %r3, %r31
+	lwz %r4, 0(%r3)
+	addi %r3, %r3, 4
+	mtctr %r4
+	cmpwi %r4, 0
+	beq 9f
+10:
+	lwz %r7, 0(%r3)
+	add %r7, %r7, %r31
+	lwz %r0, 0(%r7)
+	add %r0, %r0, %r31
+	stw %r0, 0(%r7)
+	addi %r3, %r3, 4
+	bdnz 10b
+9:
 	# flush D$ for dest
 	lis %r5, __reloc_dest_start@h     # reload start of dest
 	ori %r5, %r5, __reloc_dest_start@l
@@ -319,14 +339,21 @@ _invalidateIcacheDone:
 	addi %r3, %r3, 4
 	b 7b
 8:
-	# remember where the load image ends: MEM1 training restarts us from it
-	lis %r4, __reloc_source_end@h
-	ori %r4, %r4, __reloc_source_end@l
+	# remember where the load image ends (including the compressed image
+	# store): MEM1 training restarts us from it
+	lis %r4, __imgstore_end@h
+	ori %r4, %r4, __imgstore_end@l
 	oris %r4, %r4, 0x8000
 	lis %r3, H_LowImageEnd@h
 	ori %r3, %r3, H_LowImageEnd@l
 	add %r3, %r3, %r31
 	stw %r4, 0(%r3)
+
+	# and how far the relocated runtime image was moved, for loading more code at link-time addresses
+	lis %r3, H_RelocBias@h
+	ori %r3, %r3, H_RelocBias@l
+	add %r3, %r3, %r31
+	stw %r31, 0(%r3)
 	lis %r1, __stack_top@h
 	ori %r1, %r1, __stack_top@l
 	add %r1, %r1, %r31

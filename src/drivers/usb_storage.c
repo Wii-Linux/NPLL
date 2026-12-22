@@ -50,7 +50,7 @@ struct usbMassStorage {
 	struct usbMassLun luns[USB_MSC_MAX_LUNS];
 };
 
-static REGISTER_DRIVER(usbStorageTopDriver);
+REGISTER_DRIVER(usbStorageTopDriver);
 static struct usbMassStorage storageDevices[USB_MSC_MAX_DEVICES];
 
 static u32 getBe32(const u8 *p) {
@@ -309,24 +309,29 @@ static ssize_t massRead(struct blockDevice *bdev, void *dest, size_t len, u64 of
 	u32 blocks, blockSize = bdev->blockSize, maxBlocks = USB_MSC_IO_BYTES / blockSize;
 	u64 lba = off / blockSize;
 	size_t remaining = len;
+	ssize_t ret = (ssize_t)len;
 
 	if (!lun || !lun->storage->interface->device->connected || (off % blockSize) || (len % blockSize) || !maxBlocks)
 		return -1;
 
+	usbStorageTopDriver.busy++;
 	while (remaining) {
 		blocks = (u32)(remaining / blockSize);
 		if (blocks > maxBlocks)
 			blocks = maxBlocks;
 
-		if (scsiRw(lun, cursor, blocks, lba, false))
-			return -1;
+		if (scsiRw(lun, cursor, blocks, lba, false)) {
+			ret = -1;
+			break;
+		}
 
 		cursor += blocks * blockSize;
 		remaining -= blocks * blockSize;
 		lba += blocks;
 	}
 
-	return (ssize_t)len;
+	usbStorageTopDriver.busy--;
+	return ret;
 }
 
 static ssize_t massWrite(struct blockDevice *bdev, const void *src, size_t len, u64 off) {
@@ -335,23 +340,28 @@ static ssize_t massWrite(struct blockDevice *bdev, const void *src, size_t len, 
 	u32 blocks, blockSize = bdev->blockSize, maxBlocks = USB_MSC_IO_BYTES / blockSize;
 	u64 lba = off / blockSize;
 	size_t remaining = len;
+	ssize_t ret = (ssize_t)len;
 
 	if (!lun || !lun->storage->interface->device->connected || (off % blockSize) || (len % blockSize) || !maxBlocks)
 		return -1;
 
+	usbStorageTopDriver.busy++;
 	while (remaining) {
 		blocks = (u32)(remaining / blockSize);
 		if (blocks > maxBlocks)
 			blocks = maxBlocks;
-		if (scsiRw(lun, (void *)cursor, blocks, lba, true))
-			return -1;
+		if (scsiRw(lun, (void *)cursor, blocks, lba, true)) {
+			ret = -1;
+			break;
+		}
 
 		cursor += blocks * blockSize;
 		remaining -= blocks * blockSize;
 		lba += blocks;
 	}
 
-	return (ssize_t)len;
+	usbStorageTopDriver.busy--;
+	return ret;
 }
 
 static int setupLun(struct usbMassStorage *storage, u8 lunNumber) {
@@ -534,7 +544,7 @@ static void massRemove(struct usbInterface *interface) {
 	interface->driverData = NULL;
 }
 
-static const struct usbDeviceId massIds[] = {
+RESIDENT static const struct usbDeviceId massIds[] = {
 	{
 		.interfaceClass = USB_CLASS_MASS_STORAGE,
 		.interfaceSubclass = USB_SUBCLASS_SCSI,
@@ -544,16 +554,22 @@ static const struct usbDeviceId massIds[] = {
 	{ 0 }
 };
 
-static struct usbDriver massDriver = {
+RESIDENT struct usbDriver usbMassDriver = {
 	.name = "USB Mass Storage",
 	.ids = massIds,
-	.probe = massProbe,
-	.remove = massRemove,
+	.owner = &usbStorageTopDriver,
 };
 
 static void usbStorageInit(void) {
+	if (usbCoreDrv.state != DRIVER_STATE_READY) {
+		usbStorageTopDriver.state = DRIVER_STATE_NEED_DEP;
+		return;
+	}
+
 	memset(storageDevices, 0, sizeof(storageDevices));
-	if (USB_RegisterDriver(&massDriver)) {
+	usbMassDriver.probe = massProbe;
+	usbMassDriver.remove = massRemove;
+	if (USB_RegisterDriver(&usbMassDriver)) {
 		usbStorageTopDriver.state = DRIVER_STATE_FAULTED;
 		return;
 	}
@@ -561,16 +577,18 @@ static void usbStorageInit(void) {
 }
 
 static void usbStorageCleanup(void) {
-	USB_UnregisterDriver(&massDriver);
+	USB_UnregisterDriver(&usbMassDriver);
 	memset(storageDevices, 0, sizeof(storageDevices));
 	usbStorageTopDriver.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(usbStorageTopDriver) = {
+REGISTER_DRIVER(usbStorageTopDriver) = {
 	.name = "USB Mass Storage",
 	.mask = DRIVER_ALLOW_WII | DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_BLOCK,
-	.init = usbStorageInit,
-	.cleanup = usbStorageCleanup,
+	.onDemand = true,
+	.image = IMG_usbmsc
 };
+
+IMAGE_ENTRY(usbStorageInit, usbStorageCleanup);

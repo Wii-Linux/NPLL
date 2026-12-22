@@ -16,14 +16,14 @@
 #include <npll/latte/smc.h>
 #include <npll/hollywood/gpio.h>
 
-static REGISTER_DRIVER(smcDrv);
+REGISTER_DRIVER(smcDrv);
 
 #define SMC_POLL_US             20000
 
 static u8 previousEvents;
 static bool pollErrorLogged;
 
-int H_WiiUSMCReadRegister(u8 reg, u8 *value) {
+RESIDENT int H_WiiUSMCReadRegister(u8 reg, u8 *value) {
 	struct i2cMsg msgs[2] = {
 		{
 			.addr = SMC_ADDRESS,
@@ -45,12 +45,12 @@ int H_WiiUSMCReadRegister(u8 reg, u8 *value) {
 	return ret == 2 ? 0 : -EIO;
 }
 
-int H_WiiUSMCWriteRegister(u8 reg, u8 value) {
+RESIDENT int H_WiiUSMCWriteRegister(u8 reg, u8 value) {
 	u8 xfer[2] = { reg, value };
 	return I2C_Write(I2C_BUS_SMC, SMC_ADDRESS, xfer, 2);
 }
 
-int H_WiiUSMCSendCmd(u8 cmd) {
+RESIDENT int H_WiiUSMCSendCmd(u8 cmd) {
 	return I2C_Write(I2C_BUS_SMC, SMC_ADDRESS, &cmd, sizeof(cmd));
 }
 
@@ -127,11 +127,12 @@ static void smcCleanup(void) {
 	smcDrv.state = DRIVER_STATE_NOT_READY;
 }
 
-static REGISTER_DRIVER(smcDrv) = {
+REGISTER_DRIVER(smcDrv) = {
 	.name = "Wii U System Management Controller",
 	.mask = DRIVER_ALLOW_WIIU,
 	.state = DRIVER_STATE_NOT_READY,
 	.type = DRIVER_TYPE_INPUT,
-	.init = smcInit,
-	.cleanup = smcCleanup,
+	.image = IMG_smc
 };
+
+IMAGE_ENTRY(smcInit, smcCleanup);
