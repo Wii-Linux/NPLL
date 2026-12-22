@@ -34,6 +34,7 @@ enum blockTransferMode {
 #define BLOCK_FLAG_HLWD_NAND BIT(1)
 #define BLOCK_FLAG_OPTICAL   BIT(2)
 #define BLOCK_FLAG_READ_ONLY BIT(3)
+#define BLOCK_FLAG_WIIU_MLC  BIT(4)
 
 struct blockTransfer {
 	/* atomic transfer size in bytes */

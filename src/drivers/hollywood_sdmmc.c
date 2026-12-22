@@ -159,6 +159,8 @@ static void sdmmcRegisterBlock(struct blockDevice *bdev, const char *name) {
 	bdev->write = sdmmcWrite;
 	bdev->probePartitions = true;
 	bdev->flags = BLOCK_FLAG_STANDARD;
+	if (bdev == &sdmmcBdev[1] && H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII_U)
+		bdev->flags |= BLOCK_FLAG_WIIU_MLC;
 	if (mmc_card_read_only(bdevToMMC(bdev)) ||
 	    (bdev == &sdmmcBdev[0] &&
 	     !(sdio_get_present_state(&sdioDev[0]) & SDHC_PRES_STATE_WPSPL))) {
