@@ -104,7 +104,7 @@ struct sffs_superblock_header {
 
 static struct partition *mountedPart = NULL;
 static const struct sffsLayout *mountedLayout = NULL;
-RESIDENT struct sffs_superblock *sffsSb ALIGN(32);
+static struct sffs_superblock *sffsSb = NULL;
 struct sffsFdInfo {
 	bool open;
 	bool raw;	/* skip AES decryption (plaintext file, e.g. Wii U scfm.img) */
@@ -200,8 +200,6 @@ RESIDENT static int findNewestSuperblock(struct partition *part, const struct sf
 		return -ENODEV;
 
 	*off = bestOffset;
-	sffsSb = malloc(sizeof(*sffsSb));
-	memcpy(sffsSb, buf, sizeof(buf));
 	return 0;
 }
 
@@ -331,15 +329,17 @@ static int sffsMount(struct filesystem *fs, struct partition *part) {
 	if (!layout)
 		return -ENODEV;
 
-	log_printf(LOG_VERBOSE, "sffsMount: magic=%.4s off=%u, sb->genNum=%u\r\n", layout->magic, off, sffsSb->genNum);
-	/* read the rest of it */
+	sffsSb = malloc(sizeof(*sffsSb));
 	for (i = 0; i < 128; i++) {
 		ret = nandReadPage(part, ((void *)sffsSb) + (i * NAND_PAGE_SIZE), NAND_PAGE_SIZE, off + i);
 		if (ret != NAND_PAGE_SIZE) {
 			log_printf(LOG_ERROR, "sffsMount: nandReadPage failed: %d\r\n", ret);
+			free(sffsSb);
+			sffsSb = NULL;
 			return -EIO;
 		}
 	}
+	log_printf(LOG_VERBOSE, "sffsMount: magic=%.4s off=%u, sb->genNum=%u\r\n", layout->magic, off, sffsSb->genNum);
 
 	memset(files, 0, sizeof(files));
 	mountedPart = part;
@@ -353,6 +353,8 @@ static void sffsUnmount(struct filesystem *fs) {
 	memset(files, 0, sizeof(files));
 	mountedPart = NULL;
 	mountedLayout = NULL;
+	free(sffsSb);
+	sffsSb = NULL;
 }
 
 static int sffsOpen(struct filesystem *fs, const char *path) {
