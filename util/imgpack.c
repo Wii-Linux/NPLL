@@ -468,9 +468,16 @@ int main(int argc, char **argv) {
 				symIdx = be32(r + 4) >> 8;
 				if (type == R_PPC_NONE)
 					continue;
-				/* the shared .got2 has the other half's entries too, unused here */
-				if (inOtherHalf(&e, s, symIdx))
-					continue;
+				/*
+				 * The shared .got2 has the other half's entries too, unused here (what
+				 * the code loads out of it is checkGot2's job).  Nothing else may refer
+				 * over there: a call would end up near address zero.
+				 */
+				if (inOtherHalf(&e, s, symIdx)) {
+					if (!strcmp(target->name, ".got2"))
+						continue;
+					checkNotInImage(&e, s, symIdx, where);
+				}
 				if (where < base || where + 4 > end || (where & 3))
 					die("%s: %s: relocation at %08x is outside the image or unaligned", e.path, target->name, where);
 				sym = e.data + e.sects[s->link].off + (size_t)symIdx * 16;
