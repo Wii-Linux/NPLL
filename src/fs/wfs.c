@@ -291,32 +291,48 @@ static int wfsLoadMetadata(const struct wfsArea *area, u32 areaBlock, u8 blockLo
 	return wfsReadBlock(area, areaBlock, blockLog2, 1u << blockLog2, wfsState.encrypted, NULL, true);
 }
 
-RESIDENT static int wfsLoadRoot(bool encrypted, u8 blockLog2) {
-	struct wfsArea root = { .physicalBlock = 0, .blocksCount = wfsState.sectors >> 3,
-		.iv = 0, .blockLog2 = WFS_PHYSICAL_LOG2 };
-	return wfsReadBlock(&root, 0, blockLog2, 1u << blockLog2, encrypted, NULL, true);
-}
-
-RESIDENT static bool wfsValidateRoot(u8 blockLog2, bool encrypted) {
+/*
+ * Every block's IV includes the device sector count from when it was formatted,
+ * which needn't match the size of what it's on now.  CBC only XORs the IV into
+ * the first 16 bytes, and the count lands within the root block's own hash, so
+ * it can be recovered by comparing that with the hash of the rest of the block.
+ */
+RESIDENT static bool wfsValidateRoot(void) {
+	struct wfsMetadataHeader *header;
 	struct wfsDeviceHeader *device;
 	struct wfsAreaHeader *area;
-	int ret;
+	struct wfsArea root = { .physicalBlock = 0,
+		.blocksCount = (u32)(wfsState.part->bdev->size >> WFS_PHYSICAL_LOG2),
+		.iv = 0, .blockLog2 = WFS_PHYSICAL_LOG2 };
+	u8 blockLog2 = WFS_PHYSICAL_LOG2;
 
-	ret = wfsLoadRoot(encrypted, blockLog2);
-	if (ret) {
-		log_printf(LOG_ERROR, "wfsValidateRoot: wfsLoadRoot failed (%d)\r\n", ret);
-		log_printf(LOG_VERBOSE, "WFS root: version=%08x type=%04x hash=%02x%02x...\r\n",
-			((struct wfsDeviceHeader *)(wfsState.buf + 0x18))->version,
-			((struct wfsDeviceHeader *)(wfsState.buf + 0x18))->deviceType,
-			wfsState.buf[4], wfsState.buf[5]);
-		return false;
-	}
-	device = (struct wfsDeviceHeader *)(wfsState.buf + sizeof(struct wfsMetadataHeader));
+	header = (struct wfsMetadataHeader *)wfsState.buf;
+	device = (struct wfsDeviceHeader *)(wfsState.buf + sizeof(*header));
 	area = (struct wfsAreaHeader *)((u8 *)device + sizeof(*device));
+	wfsState.sectors = 0;
+
+	/* everything past the first 16 bytes is readable without the count */
+	if (wfsReadBlock(&root, 0, blockLog2, 1u << blockLog2, true, NULL, false))
+		return false;
 	if (device->version != WFS_VERSION) {
-		log_printf(LOG_ERROR, "wfsValidateRoot: unsupported version: 0x%08x\r\n", device->version);
+		log_printf(LOG_VERBOSE, "wfsValidateRoot: no WFS, or wrong key (version 0x%08x)\r\n", device->version);
 		return false;
 	}
+	if (!(device->rootQuota.flags & WFS_ENTRY_AREA_BASIC) && (device->rootQuota.flags & WFS_ENTRY_AREA_REGULAR)) {
+		blockLog2 = WFS_LOGICAL_LOG2;
+		if (wfsReadBlock(&root, 0, blockLog2, 1u << blockLog2, true, NULL, false))
+			return false;
+	}
+
+	if (wfsHash(wfsState.buf, 1u << blockLog2, header->hash, wfsState.shaDigest))
+		return false;
+	if (memcmp(header->hash, wfsState.shaDigest, 4) ||
+		memcmp(header->hash + 8, wfsState.shaDigest + 8, WFS_HASH_SIZE - 8)) {
+		log_puts(LOG_ERROR, "wfsValidateRoot: root block hash mismatch");
+		return false;
+	}
+	wfsState.sectors = *(u32 *)(wfsState.buf + 8) ^ *(u32 *)(wfsState.shaDigest + 4);
+
 	/*
 	 * deviceType is informational: the known constants are not confirmed to
 	 * be exhaustive, and a correct hash + version already proves this is a
@@ -335,7 +351,7 @@ RESIDENT static bool wfsValidateRoot(u8 blockLog2, bool encrypted) {
 
 	wfsState.deviceIv = device->iv;
 	wfsState.deviceType = device->deviceType;
-	wfsState.encrypted = encrypted;
+	wfsState.encrypted = true;
 	wfsState.rootArea.physicalBlock = 0;
 	wfsState.rootArea.blocksCount = area->blocksCount;
 	wfsState.rootArea.iv = area->iv;
@@ -775,21 +791,6 @@ static ssize_t wfsGetSize(struct filesystem *fs, int fd) {
 	return (ssize_t)wfsState.files[fd].size;
 }
 
-/*
- * eMMC full SEC_COUNT -> WFS MLC device sector count (the value IOSU baked into
- * the block IVs at format time). These are firmware constants per MLC size.
- */
-RESIDENT static u32 wfsMLCDeviceSectors(u32 emmcSectors) {
-	switch (emmcSectors) {
-	case 0x03b34000: /* 32 GB Wii U */
-		return 0x03a20000;
-	/* TODO: 8 GB Wii U (eMMC SEC_COUNT and WFS device size not yet known). */
-	default:
-		log_printf(LOG_WARNING, "unknown eMMC size %08x; WFS IV may be wrong\r\n", emmcSectors);
-		return emmcSectors;
-	}
-}
-
 RESIDENT bool wfsProbe(struct filesystem *fs, struct partition *part) {
 	(void)fs;
 	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U || !part || part->bdev->blockSize != 512)
@@ -799,26 +800,14 @@ RESIDENT bool wfsProbe(struct filesystem *fs, struct partition *part) {
 		return wfsState.part == part;
 	memset(&wfsState, 0, sizeof(wfsState));
 	wfsState.part = part;
-	/*
-	 * WFS bakes the MLC "device sector count" into every block's AES IV
-	 * (iv[2]). IOSU does not use the raw eMMC SEC_COUNT here; it uses the
-	 * smaller, fixed usable-MLC size it carves out (the tail is reserved).
-	 * Map the eMMC capacity we read to that constant.
-	 */
-	wfsState.sectors = wfsMLCDeviceSectors((u32)(part->bdev->size / part->bdev->blockSize));
 	wfsState.buf = M_PoolAlloc(POOL_ANY, WFS_MAX_BLOCK_SIZE + 64, 64);
 	memcpy(wfsState.key, H_OTPContents.wiiu.bank3.mlcNANDKey, sizeof(wfsState.key));
 	/* MLC is encrypted; USB has an explicit future key path and is not mounted now. */
-	if (!wfsValidateRoot(WFS_PHYSICAL_LOG2, true)) {
-		log_puts(LOG_ERROR, "encrypted physical root probe failed");
-		if (wfsValidateRoot(WFS_LOGICAL_LOG2, true))
-			goto found;
-		log_puts(LOG_ERROR, "encrypted logical root probe failed");
+	if (!wfsValidateRoot()) {
 		free(wfsState.buf);
 		memset(&wfsState, 0, sizeof(wfsState));
 		return false;
 	}
-found:
 	return true;
 }
 
