@@ -23,4 +23,13 @@ D_ImageTable:
 .balign 32
 .incbin "build/imgstore.bin"
 
+#ifdef EMBEDDED_CONFIG
+/* the built-in npll.cfg, parsed in place */
+.section .data.C_EmbeddedConfig, "aw"
+.global C_EmbeddedConfig
+C_EmbeddedConfig:
+.incbin "build/gen/embedded.cfg"
+.byte 0
+#endif
+
 .section .note.GNU-stack

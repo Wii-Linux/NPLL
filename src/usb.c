@@ -41,7 +41,10 @@ void USB_UnlockTopology(void) {
 static void bindInterface(struct usbInterface *intf);
 
 static struct usbDriver *const classDrivers[] = {
-	&usbMassDriver, &usbKeyboardDriver, &usbDRHDriver, &usbBTDriver
+	&usbMassDriver,
+#ifndef EMBEDDED
+	&usbKeyboardDriver, &usbDRHDriver, &usbBTDriver
+#endif
 };
 /* the one being unloaded, and whether something matched it meanwhile */
 static struct driver *unloading;

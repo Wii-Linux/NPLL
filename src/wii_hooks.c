@@ -54,9 +54,11 @@ static enum MINI_Err noIPCPost(u32 code, u32 tag, uint num_args, ...) {
 	return MINI_NOT_INIT;
 }
 
+#ifndef EMBEDDED
 static bool noResult(void) {
 	return false;
 }
+#endif
 
 void *(*H_WiiStageMINI)(enum miniVariant variant) = noStageMINI;
 bool (*H_WiiJumpMINI)(void *image) = noJumpMINI;
@@ -70,8 +72,10 @@ enum MINI_Err (*MINI_ValidInfoHdr)(void) = noMINI;
 enum MINI_Err (*MINI_Init)(void) = noMINI;
 enum MINI_Err (*MINI_IPCPost)(u32 code, u32 tag, uint num_args, ...) = noIPCPost;
 
+void (*H_MemTrainLoadMap)(void) = D_Nop;
+#ifndef EMBEDDED
 bool (*H_MemTrainHaveResult)(void) = noResult;
 void (*H_MemTrainBootDone)(void) = D_Nop;
-void (*H_MemTrainLoadMap)(void) = D_Nop;
 struct menu *H_MemTrainMenu;
 struct menu *H_MemTrainResultMenu;
+#endif

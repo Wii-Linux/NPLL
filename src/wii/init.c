@@ -980,8 +980,10 @@ void __attribute__((noreturn)) H_InitWii(void) {
 
 	setbat(3, SETBAT_TYPE_BOTH, batu, batl);
 
+#ifndef EMBEDDED
 	/* pick up anything MEM1 training left in MEM2, before MEM2 gets used */
 	H_MemTrainEarly();
+#endif
 
 	/*
 	 * Set up HID4 to set SBE so we can access more BATs

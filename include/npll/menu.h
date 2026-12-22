@@ -54,10 +54,20 @@ Use a GameCube controller or the front buttons to navigate the menu.\r\n\
 Use the Wii U GamePad to navigate the menu.\r\n\
 DPad: navigate between options; A button: select an option"
 
+#ifdef EMBEDDED
+/* there's no menu */
+static inline void UI_Invalidate(void) {}
+static inline void UI_AddPart(struct partition *part) { (void)part; }
+static inline void UI_DelPart(struct partition *part) { (void)part; }
+#else
+extern void UI_Invalidate(void);
+extern void UI_AddPart(struct partition *part);
+extern void UI_DelPart(struct partition *part);
+#endif
+
 extern void UI_Init(void);
 extern void UI_HandleInputs(void);
 extern void UI_Redraw(void);
-extern void UI_Invalidate(void);
 extern void UI_Switch(struct menu *m);
 extern void UI_SwitchCB(struct menuEntry *e);
 extern void UI_AppendEntry(struct menu *menu, struct menuEntry *e);
@@ -66,9 +76,6 @@ extern void UI_DelEntry(struct menu *menu, struct menuEntry *e);
 
 /* has dummy param so that it can be used directly as a .selected() */
 extern void UI_UpLevel(struct menuEntry *_dummy);
-
-extern void UI_AddPart(struct partition *part);
-extern void UI_DelPart(struct partition *part);
 
 extern struct menu UI_SysInfoMenu;
 extern struct menu UI_ToolsMenu;

@@ -34,7 +34,7 @@ enum logMethod {
 };
 
 extern enum logMethod L_Method;
-/* minimum level shown in the debug logs window of the UI */
+/* minimum level shown in the debug logs window of the UI, or anywhere for EMBEDDED */
 extern enum logLevel L_MinLevel;
 extern void L_Init(void);
 extern void L_MoveToWiiUMEM2(void);

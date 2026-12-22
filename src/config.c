@@ -25,9 +25,12 @@
 #include <npll/linux.h>
 #include <npll/menu.h>
 #include <npll/partition.h>
+#include <npll/thread.h>
+#include <npll/timer.h>
 #include <npll/utils.h>
 #include "wii/mini_ipc.h"
 
+#ifndef EMBEDDED
 /*
  * menuEntry->data[] layout:
  *   Gumboot entries:
@@ -45,6 +48,7 @@ enum entryKind {
 	KIND_GUMBOOT = 1,
 	KIND_NPLL    = 2
 };
+#endif
 
 enum npllType {
 	NPLL_TYPE_NONE = 0,
@@ -92,6 +96,7 @@ struct npllEntry {
 	struct npllOrigin dtbOrigin;
 };
 
+#ifndef EMBEDDED
 /*
  * Each global is locked only after a successfully parsed file sets it
  */
@@ -377,6 +382,8 @@ static int gumbootProbe(struct menuEntry **entriesOut, int *timeoutOut, uint *de
 		free(entries);
 	return (int)numEntries;
 }
+
+#endif /* !EMBEDDED */
 
 /*
  * NPLL parser
@@ -1482,11 +1489,7 @@ static void npllBootChannel(struct npllEntry *ne) {
 	/* does not return */
 }
 
-static void npllSelectedCB(struct menuEntry *entry) {
-	struct npllEntry *ne = (struct npllEntry *)entry->data[DATA_IDX_NPLL];
-
-	assert(ne);
-
+static void npllBoot(struct npllEntry *ne) {
 	switch (ne->type) {
 	case NPLL_TYPE_LINUX: {
 		npllBootLinux(ne);
@@ -1507,6 +1510,181 @@ static void npllSelectedCB(struct menuEntry *entry) {
 	default:
 		break;
 	}
+}
+
+#ifdef EMBEDDED
+
+/* USB storage can show up well after the drivers are done initializing */
+#define MEDIUM_TIMEOUT_US (10 * 1000 * 1000)
+
+extern char C_EmbeddedConfig[];
+
+/* does this partition hold the file we were launched from? */
+static bool hasFile(struct partition *part, const char *path) {
+	struct filesystem *fs;
+	int fd;
+
+	fs = FS_Probe(part);
+	if (!fs)
+		return false;
+
+	if ((FS_MountedPartition != part || FS_Mounted != fs) && FS_Mount(fs, part))
+		return false;
+
+	fd = FS_Open(path);
+	if (fd < 0)
+		return false;
+
+	FS_Close(fd);
+	return true;
+}
+
+/* look on every device whose name starts with `hint` (all of them if NULL) */
+static bool searchSelf(struct npllOrigin *origin, const char *hint, const char *path) {
+	struct blockDevice *bdev;
+	uint i, j;
+
+	FS_Lock();
+	for (i = 0; i < B_NumDevices; i++) {
+		bdev = B_Devices[i];
+		if (hint && memcmp(bdev->name, hint, strlen(hint)))
+			continue;
+
+		for (j = 0; j < bdev->numPartitions; j++) {
+			if (!hasFile(bdev->partitions[j], path))
+				continue;
+
+			origin->part = FS_MountedPartition;
+			origin->fs = FS_Mounted;
+			FS_Unlock();
+			return true;
+		}
+	}
+	FS_Unlock();
+	return false;
+}
+
+/* work out what `self:` means from the libogc-style path we were launched from */
+static void findSelf(struct npllOrigin *origin) {
+	static const struct {
+		const char *prefix;
+		const char *bdev;
+	} devices[] = {
+		{ "sd",    "sdhci0" },
+		{ "usb",   "usb" },
+		{ "carda", "sdgecko-a" },
+		{ "cardb", "sdgecko-b" },
+		{ "sd2",   "sdgecko-sp2" },
+		{ "dvd",   "di" },
+	};
+	const char *path, *hint = NULL;
+	size_t len;
+	u64 start = mftb();
+	uint i;
+
+	path = strchr(C_LaunchPath, ':');
+	if (!path)
+		return;
+
+	len = (size_t)(path - C_LaunchPath);
+	for (i = 0; i < sizeof(devices) / sizeof(devices[0]); i++) {
+		if (strlen(devices[i].prefix) == len && !memcmp(C_LaunchPath, devices[i].prefix, len))
+			hint = devices[i].bdev;
+	}
+	/* the SD slot is a Wii (U) thing, a GameCube's SD card is in some adapter */
+	if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE && hint && !strcmp(hint, "sdhci0"))
+		hint = "sdgecko";
+
+	path++;
+	while (*path == '/')
+		path++;
+
+	do {
+		B_WaitForScans();
+		if (searchSelf(origin, hint, path))
+			return;
+		TH_Sleep(100 * 1000);
+	} while (!T_HasElapsed(start, MEDIUM_TIMEOUT_US));
+
+	/* the prefix may not have meant what we thought */
+	if (hint && searchSelf(origin, NULL, path))
+		return;
+
+	log_printf(LOG_ERROR, "couldn't find '%s' for self:\r\n", C_LaunchPath);
+}
+
+static void waitForMedium(const char *spec) {
+	const char *name, *end;
+	size_t len;
+	u64 start = mftb();
+
+	if (!spec || !memcmp(spec, "self", 4))
+		return;
+
+	end = strchr(spec, ',');
+	if (!end || end > strchr(spec, ':'))
+		end = strchr(spec, ':');
+	len = (size_t)(end - spec);
+
+	name = resolveMediumAlias(spec, len);
+	if (name)
+		len = strlen(name);
+	else
+		name = spec;
+
+	while (!findBdevByName(name, len) && !T_HasElapsed(start, MEDIUM_TIMEOUT_US))
+		TH_Sleep(100 * 1000);
+	B_WaitForScans();
+}
+
+void C_BootEmbedded(void) {
+	struct npllCtx ctx;
+	struct npllEntry *ne = NULL;
+	struct npllOrigin self = { 0 };
+	uint i;
+	int ret;
+
+	/* only go looking if it's used, before parsing chops the config up */
+	if (strstr(C_EmbeddedConfig, "self:"))
+		findSelf(&self);
+
+	memset(&ctx, 0, sizeof(ctx));
+	FS_Lock();
+	parseFile(&ctx, C_EmbeddedConfig, self.part, self.fs, "embedded config");
+	finalizeCurEntry(&ctx);
+	FS_Unlock();
+
+	for (i = 0; !ctx.aborted && ctx.defaultId && i < ctx.numEntries; i++) {
+		if (!strcmp(ctx.entries[i]->id, ctx.defaultId))
+			ne = ctx.entries[i];
+	}
+	if (!ne) {
+		log_puts(LOG_ERROR, "no usable default entry in the embedded config");
+		return;
+	}
+
+	if (ctx.hasVIMode) {
+		ret = H_VISetModeTier(VI_MODE_CHOICE_CONF, ctx.viMode);
+		if (ret)
+			log_printf(LOG_ERROR, "Config video mode selection failed: %d\r\n", ret);
+	}
+
+	waitForMedium(ne->execPath);
+	waitForMedium(ne->initrdPath);
+	waitForMedium(ne->dtbPath);
+
+	/* as for a menu action */
+	TH_Quiesce();
+	npllBoot(ne);
+}
+
+#else /* !EMBEDDED */
+
+static void npllSelectedCB(struct menuEntry *entry) {
+	struct npllEntry *ne = (struct npllEntry *)entry->data[DATA_IDX_NPLL];
+
+	assert(ne);
+	npllBoot(ne);
 }
 
 /*
@@ -1707,3 +1885,5 @@ int C_Probe(struct menuEntry **entriesOut, int *timeoutOut, uint *defaultOut, ui
 	*entriesOut = merged;
 	return npllN + gbN;
 }
+
+#endif /* !EMBEDDED */

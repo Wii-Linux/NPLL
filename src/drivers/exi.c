@@ -742,6 +742,11 @@ static void exiInit(void) {
 		break;
 	}
 
+#ifdef EMBEDDED
+	/* the EXI clock lock lives in SI, whose driver isn't here to clear it */
+	*(vu32 *)((H_ConsoleInfo.hwCfg == CONSOLE_TYPE_GAMECUBE ? FLIPPER_SI_BASE : HOLLYWOOD_SI_BASE) + 0x3c) = 0;
+#endif
+
 	regs->channels[0].csr = EXI_CSR_EXTINT | EXI_CSR_ROMDIS;
 	regs->channels[1].csr = EXI_CSR_EXTINT;
 	regs->channels[2].csr = 0;

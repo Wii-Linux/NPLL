@@ -42,6 +42,9 @@
 /* where NPLL's own load image sits, and is entered */
 #define NPLL_ENTRY (MEM1_CACHED_BASE + 0x4000u)
 
+static u8 mapFile[MAP_MAX] __attribute__((aligned(32)));
+
+#ifndef EMBEDDED
 extern const u8 __memtrain_bin_start[], __memtrain_bin_end[];
 
 static struct mtResult result __attribute__((aligned(32)));
@@ -119,6 +122,8 @@ static void __attribute__((noreturn)) memTrainThread(void *data) {
 	__builtin_unreachable();
 }
 
+#endif /* EMBEDDED */
+
 static const char *clockName(u32 fxdiv) {
 	switch (fxdiv) {
 	case PM_IDLE_DIV_81MHZ: return "81 MHz";
@@ -130,6 +135,7 @@ static const char *clockName(u32 fxdiv) {
 	}
 }
 
+#ifndef EMBEDDED
 static const char *const methodNames[] = { "nothing to repair", "saved words", "saved regions", "ECC lines" };
 
 /* " 81 MHz 121.5 MHz" style, for the menus */
@@ -273,7 +279,6 @@ struct menu UI_MemTrainMenu = {
 /* save using ISFS since our own SFFS driver is read-only */
 static struct isfsAttr isfsAttr __attribute__((aligned(32)));
 static char isfsPath[64] __attribute__((aligned(32)));
-static u8 mapFile[MAP_MAX] __attribute__((aligned(32)));
 
 static void setAttr(const char *path) {
 	memset(&isfsAttr, 0, sizeof(isfsAttr));
@@ -561,6 +566,8 @@ static void memTrainBootDone(void) {
 	TH_Resume();
 }
 
+#endif /* EMBEDDED */
+
 static void memTrainLoadMap(void) {
 	const struct pm_recovery_map *map = (const struct pm_recovery_map *)mapFile;
 	struct ipc_request_mini req;
@@ -590,11 +597,13 @@ static void memTrainLoadMap(void) {
 		log_puts(LOG_ERROR, "MEM1 map is unreadable or corrupt, ignoring it");
 		return;
 	}
+#ifndef EMBEDDED
 	memcpy(savedMap, mapFile, (size_t)base);
 	savedBadClocks = 0;
 	if (size != base)
 		memcpy(&savedBadClocks, mapFile + base, 4);
 	haveSavedMap = true;
+#endif
 
 	if (!map->fxdiv) {
 		log_puts(LOG_WARNING, "No usable idle clock saved: suspend won't downclock");
@@ -617,9 +626,11 @@ static void memTrainLoadMap(void) {
 }
 
 void memTrainSetHooks(void) {
+	H_MemTrainLoadMap = memTrainLoadMap;
+#ifndef EMBEDDED
 	H_MemTrainHaveResult = memTrainHaveResult;
 	H_MemTrainBootDone = memTrainBootDone;
-	H_MemTrainLoadMap = memTrainLoadMap;
 	H_MemTrainMenu = &UI_MemTrainMenu;
 	H_MemTrainResultMenu = &UI_MemTrainResultMenu;
+#endif
 }

@@ -16,7 +16,11 @@
 #include <npll/utils.h>
 
 enum logMethod L_Method = LOG_METHOD_ALL_ODEV;
-enum logLevel L_MinLevel = LOG_INFO;
+#ifdef EMBEDDED
+enum logLevel L_MinLevel = LOG_ERROR;
+#else
+enum logLevel L_MinLevel = LOG_WARNING;
+#endif
 
 static char *memlogStart = (char *)(MEM1_CACHED_BASE + 0x017c0000);
 static char *memlogNext = (char *)(MEM1_CACHED_BASE + 0x017c0000);
@@ -72,6 +76,11 @@ static bool atLineStart = true;
 /* every output device that wants this level */
 static void odevPutchar(enum logLevel level, char c, bool escape) {
 	uint i;
+
+#ifdef EMBEDDED
+	if (level < L_MinLevel)
+		return;
+#endif
 
 	for (i = 0; i < O_NumDevices; i++) {
 		if (level < O_Devices[i]->minLogLevel)

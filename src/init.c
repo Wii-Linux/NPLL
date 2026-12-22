@@ -6,6 +6,7 @@
 
 #include <npll/allocator.h>
 #include <npll/block.h>
+#include <npll/config.h>
 #include <npll/console.h>
 #include <npll/cpu.h>
 #include <npll/drivers.h>
@@ -15,15 +16,18 @@
 #include <npll/init.h>
 #include <npll/irq.h>
 #include <npll/log_internal.h>
+#include <npll/lowimage.h>
 #include <npll/memtrain.h>
 #include <npll/menu.h>
 #include <npll/output.h>
+#include <npll/panic.h>
 #include <npll/soc.h>
 #include <npll/timer.h>
 #include <npll/thread.h>
 #include <npll/types.h>
 #include <npll/utils.h>
 #include <npll/usb.h>
+#include <string.h>
 
 struct consoleInfo H_ConsoleInfo = { };
 struct platOps *H_PlatOps = NULL;
@@ -32,9 +36,53 @@ u32 H_MEM2Size = 0;
 
 extern void mainLoop(void);
 
+#ifdef EMBEDDED_CONFIG
+/* the libogc-style argv slot in entry.S, which the loader fills in */
+struct loaderArgv {
+	u32 magic;
+	const char *cmdline;
+	u32 length;
+};
+extern u8 __argv[];
+
+char C_LaunchPath[256];
+
+static void captureLaunchPath(void) {
+	/* .init isn't relocated with the rest of us */
+	const struct loaderArgv *argv = (const struct loaderArgv *)(__argv - H_RelocBias);
+	u32 phys, len;
+
+	if (argv->magic != 0x5f617267) /* "_arg" */
+		return;
+
+	phys = (u32)(uintptr_t)virtToPhys(argv->cmdline);
+	len = argv->length;
+	if (len > sizeof(C_LaunchPath))
+		len = sizeof(C_LaunchPath);
+
+	if (phys >= MEM2_PHYS_BASE && phys < MEM2_PHYS_BASE + H_MEM2Size) {
+		/* not mapped on Wii yet, H_InitWii sets up the same mapping again */
+		if (H_ConsoleInfo.hwCfg == CONSOLE_TYPE_WII)
+			setbat(2, SETBAT_TYPE_BOTH, MEM2_CACHED_BASE | 0x1fff, MEM2_PHYS_BASE | 2);
+	}
+	else if (!phys || phys >= H_MEM1Size)
+		return;
+
+	memcpy(C_LaunchPath, physToCached(phys), len);
+	/* only the first argument is of any use, and it has to be whole */
+	if (!memchr(C_LaunchPath, '\0', len))
+		C_LaunchPath[0] = '\0';
+}
+#endif
+
 /* bring in the code for the console we detected, and hand over to it */
 static void __attribute__((noreturn)) loadPlatform(enum imageId id) {
 	void (*entry)(void);
+
+#ifdef EMBEDDED_CONFIG
+	/* before anything else gets a chance to write over it */
+	captureLaunchPath();
+#endif
 
 	/* nothing to panic through yet */
 	if (D_ImageLoadBoot(id) || !(entry = D_ImageInit(id)))
@@ -150,6 +198,21 @@ detectedWii:
 	__builtin_unreachable();
 }
 
+#ifdef EMBEDDED
+static void __attribute__((noreturn)) runEmbedded(void) {
+#ifdef EMBEDDED_EXIT
+	if (!H_PlatOps->exit)
+		panic("No loader to exit to");
+	TH_Quiesce();
+	H_PlatOps->exit();
+	panic("Failed to exit to the loader");
+#else
+	C_BootEmbedded();
+	panic("Failed to boot the default entry");
+#endif
+}
+#endif
+
 void __attribute__((noreturn)) I_InitCommon(void) {
 	TRACE();
 	/* we must have figured it out by now */
@@ -163,17 +226,23 @@ void __attribute__((noreturn)) I_InitCommon(void) {
 	TH_Init();
 	B_Init();
 	FS_Init();
+	#ifndef EMBEDDED
 	UI_Init();
 	#ifndef DEBUG_ONLY_LOGS
 	L_Method = LOG_METHOD_MENU_WINDOW;
+	#endif
 	#endif
 	T_EnableEvents();
 	D_Init();
 	USB_Start();
 	D_WaitForInit();
 	TH_BootComplete();
+	#ifdef EMBEDDED
+	runEmbedded();
+	#else
 	H_MemTrainBootDone();
 	_log_puts(LOG_INFO, "INIT", "Driver initialization done, entering mainLoop");
 	mainLoop();
+	#endif
 	__builtin_unreachable();
 }
