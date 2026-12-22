@@ -37,7 +37,8 @@ extern bool S_SCFMCached(u64 off);
 /*
  * Read `len` bytes at device byte offset `off` from `bdev`, transparently
  * substituting SCFM-cached sectors for stale MLC ones. `off` and `len` must be
- * multiples of 512. With no overlay installed this is a plain block read.
+ * multiples of 512. With no overlay installed, or if `bdev` isn't the MLC, this
+ * is a plain block read.
  * Returns bytes read, or negative errno.
  */
 extern ssize_t S_SCFMReadMLC(struct blockDevice *bdev, void *buf, u64 off, size_t len);

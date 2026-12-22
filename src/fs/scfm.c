@@ -220,7 +220,7 @@ static ssize_t scfmReadMLC(struct blockDevice *bdev, void *buf, u64 off, size_t 
 	u8 *out = buf;
 	u32 firstSect, numSect;
 
-	if (!scfm.active)
+	if (!scfm.active || !(bdev->flags & BLOCK_FLAG_WIIU_MLC))
 		return B_ReadDevice(bdev, buf, len, off);
 
 	firstSect = (u32)(off / SCFM_SECTOR_SIZE);
