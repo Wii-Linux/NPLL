@@ -99,6 +99,36 @@ setupBATs:
 	mtsr 14, %r0
 	mtsr 15, %r0
 
+	# Whatever ran before us (e.g. Linux, via kexec) may have left mappings in the
+	# other BATs which would overlap ours, so disable them
+	li %r3, 0
+	mtspr IBAT2U, %r3
+	mtspr DBAT2U, %r3
+	mtspr IBAT3U, %r3
+	mtspr DBAT3U, %r3
+
+	# BATs 4-7 are only there on Broadway and Espresso, and only live with HID4[SBE] set
+	mfspr %r4, PVR
+	srwi %r5, %r4, 12
+	cmplwi %r5, 0x0087         # Broadway
+	beq 1f
+	srwi %r5, %r4, 16
+	cmplwi %r5, 0x7001         # Espresso
+	bne 2f
+1:
+	mfspr %r4, HID4
+	andis. %r4, %r4, HID4_SBE@h
+	beq 2f
+	mtspr IBAT4U, %r3
+	mtspr DBAT4U, %r3
+	mtspr IBAT5U, %r3
+	mtspr DBAT5U, %r3
+	mtspr IBAT6U, %r3
+	mtspr DBAT6U, %r3
+	mtspr IBAT7U, %r3
+	mtspr DBAT7U, %r3
+2:
+
 	# Now let's set up the BATs, we want:
 	#  - [I/D]BAT0: 256MB @ 0x00000000, cached, R/W,
 	#               virtual @ 0x80000000
