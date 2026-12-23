@@ -19,7 +19,7 @@ enum logMethod L_Method = LOG_METHOD_ALL_ODEV;
 #ifdef EMBEDDED
 enum logLevel L_MinLevel = LOG_ERROR;
 #else
-enum logLevel L_MinLevel = LOG_WARNING;
+enum logLevel L_MinLevel = LOG_INFO;
 #endif
 
 static char *memlogStart = (char *)(MEM1_CACHED_BASE + 0x017c0000);
