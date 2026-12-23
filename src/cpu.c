@@ -34,6 +34,17 @@ void CPU_DCacheFlushAll(void) {
 void CPU_L2Enable(void) {
 	u32 l2cr, scratch;
 
+	/* invalidating would throw away any dirty lines, so flush it all out first if it's already on */
+	if (mfspr(L2CR) & L2CR_L2E) {
+		/* the flush walks all of MEM2, which may not be (fully) mapped this early */
+		if (H_MEM2Size)
+			setbat(2, SETBAT_TYPE_DATA, MEM2_CACHED_BASE | 0x1fff, MEM2_PHYS_BASE | 2);
+		if (H_MEM2Size > 0x10000000)
+			setbat(3, SETBAT_TYPE_DATA, (MEM2_CACHED_BASE + 0x10000000) | 0x1fff,
+				(MEM2_PHYS_BASE + 0x10000000) | 2);
+		CPU_L2Disable();
+	}
+
 	/* invalidate and enable L2$ */
 	log_puts(LOG_VERBOSE, "disable L1I$");
 	mtspr(HID0, mfspr(HID0) & ~HID0_ICE); sync();
