@@ -215,7 +215,7 @@ endif
 # (MLC) WFS reads through the SCFM overlay, which nandInit() loads from the SLC.
 # Both are DRIVER_TYPE_BLOCK and BLOCK is the last init pass, so a NEED_DEP gate
 # could never retry.
-IMAGES  := wii gcn wiiu rsw otp eep i2ceng gpioi2c fb usbgecko ahb sffs scfm usb usbhcd nand sdmmc sdgecko di usbmsc usbhub usbhid usbbt aes sha1 gpio smc vi iso9660 ext4 fat wfs fdt
+IMAGES  := wii gcn wiiu rsw otp eep i2ceng gpioi2c fb usbgecko ahb sffs scfm usb usbhcd nand sdmmc sdgecko memcard di usbmsc usbhub usbhid usbbt aes sha1 gpio smc vi iso9660 ext4 fat wfs fdt
 ifneq ($(EMBEDDED),)
 IMAGES  := $(filter-out rsw usbhid usbbt,$(IMAGES))
 endif
@@ -240,6 +240,7 @@ IMG_usbgecko_SRC := drivers/usbgecko.c
 IMG_nand_SRC := drivers/hollywood_nand.c
 IMG_sdmmc_SRC := drivers/hollywood_sdmmc.c drivers/sdmmc/sdhc.c
 IMG_sdgecko_SRC := drivers/sdgecko.c drivers/sdmmc/sdspi.c
+IMG_memcard_SRC := drivers/memcard.c
 IMG_di_SRC := drivers/di.c
 IMG_aes_SRC := drivers/hollywood_aes.c
 IMG_sha1_SRC := drivers/hollywood_sha1.c

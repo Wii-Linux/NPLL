@@ -61,19 +61,19 @@ struct exi_id_entry {
 	uint speed_mhz;
 };
 
-extern struct exi_device_driver usbgeckoEXIDriver, sdgeckoEXIDriver, rtcEXIDriver;
+extern struct exi_device_driver usbgeckoEXIDriver, sdgeckoEXIDriver, rtcEXIDriver, memcardEXIDriver;
 static struct exi_device_driver *exiRegisteredDrivers[4];
 
 static const struct exi_id_entry exiIDTable[] = {
 	{ 0xffff1698, "GameCube Mask ROM/RTC/SRAM/UART", NULL, 8 },
 	{ 0xffff2843, "GameCube Mask ROM/RTC/SRAM/UART", NULL, 8 },
 	{ 0xfffff308, "Wii Mask ROM/RTC/SRAM/UART", NULL, 8 },
-	{ 0x00000004, "Memory Card 59", NULL, 8 },
-	{ 0x00000008, "Memory Card 123", NULL, 8 },
-	{ 0x00000010, "Memory Card 251", NULL, 8 },
-	{ 0x00000020, "Memory Card 507", NULL, 8 },
-	{ 0x00000040, "Memory Card 1019", NULL, 8 },
-	{ 0x00000080, "Memory Card 2043", NULL, 8 },
+	{ 0x00000004, "Memory Card 59", &memcardEXIDriver, 16 },
+	{ 0x00000008, "Memory Card 123", &memcardEXIDriver, 16 },
+	{ 0x00000010, "Memory Card 251", &memcardEXIDriver, 16 },
+	{ 0x00000020, "Memory Card 507", &memcardEXIDriver, 16 },
+	{ 0x00000040, "Memory Card 1019", &memcardEXIDriver, 16 },
+	{ 0x00000080, "Memory Card 2043", &memcardEXIDriver, 16 },
 	{ 0x04020200, "BroadBand Adapter (DOL-015)", NULL, 32 },
 	{ 0x0a000000, "Microphone (DOL-022)", NULL, 16 },
 	{ 0, NULL, NULL, 0 },
