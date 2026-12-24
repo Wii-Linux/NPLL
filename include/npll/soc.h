@@ -140,7 +140,7 @@
 #  define PI_ESR_UNSUPP_XFER_SZ  3u
 #  define PI_ESR_ADDR_OUT_OF_RNG 4u
 #  define PI_ESR_WRT_TO_ROM      5u
-#  define PI_ESR_WRT_TO_PI_FIFO  6u
+#  define PI_ESR_RD_FROM_PI_FIFO 6u
 #  define PI_ESR_RESERVED        7u
 #define PI_EAR               _FLIPPER_PI_REG(0x20)
 #define PI_RESET             _FLIPPER_PI_REG(0x24)

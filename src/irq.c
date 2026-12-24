@@ -140,7 +140,7 @@ static void piErrIRQHandler(enum irqDev dev) {
 		[PI_ESR_UNSUPP_XFER_SZ] = "Unsupported transfer size",
 		[PI_ESR_ADDR_OUT_OF_RNG] = "Address out of range",
 		[PI_ESR_WRT_TO_ROM] = "Write to ROM",
-		[PI_ESR_WRT_TO_PI_FIFO] = "Write to PI FIFO",
+		[PI_ESR_RD_FROM_PI_FIFO] = "Read from PI FIFO",
 		[PI_ESR_RESERVED] = "Reserved"
 	};
 	u32 esr, ear;
