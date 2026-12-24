@@ -399,8 +399,7 @@ struct ipcReq {
 };
 
 struct ipcInfo {
-	char magic[3];
-	u8 version;
+	u32 magicVersion; /* 'IPC', then the version byte; PI can't do sub-32-bit uncached reads */
 	u32 mem2Boundary, in, inSize, out, outSize;
 };
 
@@ -416,7 +415,7 @@ static void ipcInit(void) {
 		halt("no MINI infohdr");
 
 	info = (const volatile struct ipcInfo *)(MEM2_UNCACHED_BASE | (ptr & 0x1fffffffu));
-	if (info->magic[0] != 'I' || info->magic[1] != 'P' || info->magic[2] != 'C' || info->version != 1)
+	if (info->magicVersion != 0x49504301u)
 		halt("bad MINI infohdr");
 
 	inQueue = (volatile struct ipcReq *)(MEM2_UNCACHED_BASE | (info->in & 0x1fffffffu));

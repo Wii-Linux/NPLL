@@ -23,9 +23,9 @@
 #include <npll/utils.h>
 #include "mini_ipc.h"
 
+/* PI can't do sub-32-bit uncached accesses, so only ever touch MINI's memory as words */
 struct infohdr {
-	char magic[3];
-	u8 version;
+	vu32 magic_version; /* 'IPC', then the version byte */
 	void *mem2_boundary;
 	volatile struct ipc_request_mini *ipc_in;
 	u32 ipc_in_size;
@@ -50,11 +50,12 @@ static bool initialized = false;
 static enum MINI_Err miniValidInfoHdr(void) {
 	uintptr_t infohdr_ptr;
 	struct infohdr *infohdr;
+	u32 magic_version;
 
 	/* read the infohdr pointer from the region we just mapped */
 	infohdr_ptr = *(u32 *)(MEM2_UNCACHED_BASE + MEM2_SIZE_WII - 4);
 
-	if (infohdr_ptr < MEM2_PHYS_BASE || infohdr_ptr >= (MEM2_PHYS_BASE + MEM2_SIZE_WII)) {
+	if (infohdr_ptr < MEM2_PHYS_BASE || infohdr_ptr >= (MEM2_PHYS_BASE + MEM2_SIZE_WII) || (infohdr_ptr & 3)) {
 		/* log_printf("bogus infohdr ptr 0x%08x\r\n", infohdr_ptr); */
 		return MINI_BAD_INFOHDR_PTR;
 	}
@@ -63,13 +64,14 @@ static enum MINI_Err miniValidInfoHdr(void) {
 	infohdr = (struct infohdr *)infohdr_ptr;
 
 	/* valid infohdr? */
-	if (memcmp(infohdr->magic, "IPC", 3) != 0) {
-		/*log_printf("invalid IPC magic: %c%c%c\r\n", infohdr->magic[0], infohdr->magic[1], infohdr->magic[2]);*/
+	magic_version = infohdr->magic_version;
+	if ((magic_version & 0xffffff00) != 0x49504300) {
+		/*log_printf("invalid IPC magic: 0x%08x\r\n", magic_version);*/
 		return MINI_BAD_INFOHDR_MAGIC;
 	}
 
-	if (infohdr->version != 1) {
-		/*log_printf("unknown IPC version %d\r\n", infohdr->version);*/
+	if ((magic_version & 0xff) != 1) {
+		/*log_printf("unknown IPC version %d\r\n", magic_version & 0xff);*/
 		return MINI_BAD_INFOHDR_VERSION;
 	}
 
@@ -237,6 +239,7 @@ static enum MINI_Err miniIPCPost(u32 code, u32 tag, uint num_args, ...) {
 /* TODO: IRQs? */
 enum MINI_Err MINI_IPCRecv(struct ipc_request_mini *req, uint max_attempts) {
 	uint i = 0, polls = 0;
+	volatile struct ipc_request_mini *msg;
 	if (!initialized)
 		return MINI_NOT_INIT;
 
@@ -266,7 +269,11 @@ enum MINI_Err MINI_IPCRecv(struct ipc_request_mini *req, uint max_attempts) {
 	}
 
 	/* we got a message! */
-	memcpy(req, (void *)&state.out_queue[state.out_head], sizeof(struct ipc_request_mini));
+	msg = &state.out_queue[state.out_head];
+	req->code = msg->code;
+	req->tag = msg->tag;
+	for (i = 0; i < 6; i++)
+		req->args[i] = msg->args[i];
 
 	/* update our state and hardware state accordingly */
 	state.out_head = (u16)((state.out_head + 1) & (state.out_size - 1));
