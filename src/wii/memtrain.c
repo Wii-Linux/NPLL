@@ -127,7 +127,7 @@ static void __attribute__((noreturn)) memTrainThread(void *data) {
 static const char *clockName(u32 fxdiv) {
 	switch (fxdiv) {
 	case PM_IDLE_DIV_81MHZ: return "81 MHz";
-	case PM_IDLE_DIV_101MHZ: return "101.25 MHz";
+	case PM_IDLE_DIV_97MHZ: return "97.2 MHz";
 	case PM_IDLE_DIV_121MHZ: return "121.5 MHz";
 	case PM_IDLE_DIV_162MHZ: return "162 MHz";
 	case PM_IDLE_DIV_54MHZ: return "54 MHz";
@@ -140,7 +140,7 @@ static const char *const methodNames[] = { "nothing to repair", "saved words", "
 
 /* " 81 MHz 121.5 MHz" style, for the menus */
 static const char *badClockNames(u32 mask) {
-	static const u32 divs[] = { PM_IDLE_DIV_81MHZ, PM_IDLE_DIV_101MHZ, PM_IDLE_DIV_121MHZ, PM_IDLE_DIV_162MHZ };
+	static const u32 divs[] = { PM_IDLE_DIV_81MHZ, PM_IDLE_DIV_97MHZ, PM_IDLE_DIV_121MHZ, PM_IDLE_DIV_162MHZ };
 	static char names[64];
 	size_t used = 0;
 	uint i;

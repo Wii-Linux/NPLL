@@ -81,7 +81,7 @@ struct speed {
 /* slowest first: the first one that passes is the answer */
 static const struct speed speeds[MT_SPEEDS] = {
 	{ PM_IDLE_DIV_81MHZ, "81MHz" },
-	{ PM_IDLE_DIV_101MHZ, "101.25MHz" },
+	{ PM_IDLE_DIV_97MHZ, "97.2MHz" },
 	{ PM_IDLE_DIV_121MHZ, "121.5MHz" },
 	{ PM_IDLE_DIV_162MHZ, "162MHz" },
 };
