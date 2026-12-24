@@ -132,6 +132,17 @@
 #  define PI_IRQDEV_HLWD         BIT(14)
 #  define PI_IRQDEV_RSWST        BIT(16)
 #  define PI_IRQDEV_LATTE        BIT(24)
+#define PI_ESR               _FLIPPER_PI_REG(0x1c)
+/* https://github.com/doldecomp/dolsdk2004/blob/2328b4164b1a98422a2255d83ce9a5a7548990cc/src/os/OSInterrupt.c#L68 */
+#  define PI_ESR_NO_ERROR        0u
+#  define PI_ESR_MISALIGNED_ADDR 1u
+#  define PI_ESR_INCORRECT_TT    2u
+#  define PI_ESR_UNSUPP_XFER_SZ  3u
+#  define PI_ESR_ADDR_OUT_OF_RNG 4u
+#  define PI_ESR_WRT_TO_ROM      5u
+#  define PI_ESR_WRT_TO_PI_FIFO  6u
+#  define PI_ESR_RESERVED        7u
+#define PI_EAR               _FLIPPER_PI_REG(0x20)
 #define PI_RESET             _FLIPPER_PI_REG(0x24)
 #  define PI_RESET_DI            BIT(2)
 
