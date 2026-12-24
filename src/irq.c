@@ -11,6 +11,8 @@
 #include <npll/console.h>
 #include <npll/soc.h>
 #include <npll/irq.h>
+#include <npll/log_internal.h>
+#include <npll/panic.h>
 #include <npll/thread.h>
 
 static irqHandler_t IRQ_Handlers[IRQDEV_MAX];
@@ -63,7 +65,9 @@ static struct irqDevInfo irqDevInfo[IRQDEV_MAX] = {
 	/* EHCI2 */
 	{ NULL, NULL, &LT_PPC0INT2EN, 0, 0, LT_IRQDEV_EHCI2 },
 	/* OHCI3 */
-	{ NULL, NULL, &LT_PPC0INT2EN, 0, 0, LT_IRQDEV_OHCI3 }
+	{ NULL, NULL, &LT_PPC0INT2EN, 0, 0, LT_IRQDEV_OHCI3 },
+	/* PI Error */
+	{ &PI_INTMR, &PI_INTMR, NULL, PI_IRQDEV_PI_ERR, PI_IRQDEV_PI_ERR, 0 }
 };
 
 static void getIrqDevInfo(enum irqDev dev, vu32 **reg, u32 *mask) {
@@ -128,6 +132,28 @@ bool IRQ_DisableSave(void) {
 	return ret;
 }
 
+static void piErrIRQHandler(enum irqDev dev) {
+	static const char *const reasons[] = {
+		[PI_ESR_NO_ERROR] = "No error",
+		[PI_ESR_MISALIGNED_ADDR] = "Misaligned address",
+		[PI_ESR_INCORRECT_TT] = "Incorrect transfer type",
+		[PI_ESR_UNSUPP_XFER_SZ] = "Unsupported transfer size",
+		[PI_ESR_ADDR_OUT_OF_RNG] = "Address out of range",
+		[PI_ESR_WRT_TO_ROM] = "Write to ROM",
+		[PI_ESR_WRT_TO_PI_FIFO] = "Write to PI FIFO",
+		[PI_ESR_RESERVED] = "Reserved"
+	};
+	u32 esr, ear;
+	(void)dev;
+
+	esr = PI_ESR;
+	ear = PI_EAR;
+
+	L_Method = LOG_METHOD_ALL_ODEV;
+	_log_printf(LOG_FATAL, "IRQ", "PI error: %s (PIESR=0x%08x) at address 0x%08x\r\n", reasons[esr & PI_ESR_RESERVED], esr, ear);
+	panic("Got PI error");
+}
+
 void IRQ_Init(void) {
 	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U) {
 		/* mask all Flipper IRQs */
@@ -179,6 +205,10 @@ void IRQ_Init(void) {
 
 	/* clear all handlers */
 	memset(IRQ_Handlers, 0, sizeof(IRQ_Handlers));
+
+	/* no-op on Wii U, it has no register for this */
+	IRQ_RegisterHandler(IRQDEV_PI_ERR, piErrIRQHandler);
+	IRQ_Unmask(IRQDEV_PI_ERR);
 }
 
 static void IRQ_DoHandle(enum irqDev dev) {
@@ -193,6 +223,9 @@ void IRQ_Handle(void) {
 
 	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U)
 		intsr = PI_INTSR;
+
+	if (intsr & PI_IRQDEV_PI_ERR)
+		IRQ_DoHandle(IRQDEV_PI_ERR);
 
 	if (H_ConsoleInfo.hwCfg != CONSOLE_TYPE_WII_U && (intsr & PI_IRQDEV_SI)) {
 		IRQ_DoHandle(IRQDEV_SI);
