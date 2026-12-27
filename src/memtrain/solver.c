@@ -152,7 +152,7 @@ void solverSeed(const struct pm_recovery_map *map) {
 	for (i = 0; i < map->count; i++) {
 		if (map->addr[i] >= PM_MEM1_BYTES)
 			continue;
-		switch (map->method) {
+		switch (map->method & PM_RECOVERY_METHOD_MASK) {
 		case PM_RECOVERY_WORDS:
 			seedWord(map->addr[i] & ~3u);
 			break;
@@ -167,7 +167,7 @@ void solverSeed(const struct pm_recovery_map *map) {
 		}
 	}
 
-	switch (map->method) {
+	switch (map->method & PM_RECOVERY_METHOD_MASK) {
 	case PM_RECOVERY_WORDS:
 		solverStats.fail[STRAT_ECC] = FAIL_NO_DATA;
 		break;
@@ -196,9 +196,9 @@ void solverCycleEnd(void) {
 	uint newThings[STRAT_COUNT], s;
 
 	solverStats.cycles++;
-	judge(STRAT_WORDS, solverStats.cycleWords, solverStats.words, PM_MAX_WORDS);
-	judge(STRAT_FULL, solverStats.cycleRegions, solverStats.regions, PM_MAX_REGIONS);
-	judge(STRAT_ECC, solverStats.cycleLines, solverStats.lines, PM_MAX_LINES);
+	judge(STRAT_WORDS, solverStats.cycleWords, solverStats.words, solverLimits[STRAT_WORDS]);
+	judge(STRAT_FULL, solverStats.cycleRegions, solverStats.regions, solverLimits[STRAT_FULL]);
+	judge(STRAT_ECC, solverStats.cycleLines, solverStats.lines, solverLimits[STRAT_ECC]);
 	if (solverStats.multiBitLines && solverStats.fail[STRAT_ECC] == FAIL_NONE)
 		solverStats.fail[STRAT_ECC] = FAIL_TOO_LARGE;
 
@@ -210,6 +210,7 @@ void solverCycleEnd(void) {
 }
 
 uint solverQuietCycles = 500;
+uint solverLimits[STRAT_COUNT] = { PM_MAX_WORDS, PM_MAX_REGIONS, PM_MAX_LINES };
 
 enum solverVerdict solverVerdict(uint elapsedSeconds, uint *method) {
 	static const uint methods[STRAT_COUNT] = { PM_RECOVERY_WORDS, PM_RECOVERY_FULL, PM_RECOVERY_ECC };
@@ -293,16 +294,16 @@ void solverBuildMap(uint method, struct pm_recovery_map *map) {
 
 	switch (method) {
 	case PM_RECOVERY_WORDS:
-		while (n < PM_MAX_WORDS && solverWord(&i, &phys, &xorBits, &hits))
+		while (n < solverLimits[STRAT_WORDS] && solverWord(&i, &phys, &xorBits, &hits))
 			map->addr[n++] = phys;
 		break;
 	case PM_RECOVERY_FULL:
-		for (i = 0; i < REGIONS && n < PM_MAX_REGIONS; i++)
+		for (i = 0; i < REGIONS && n < solverLimits[STRAT_FULL]; i++)
 			if (regionSeen[i])
 				map->addr[n++] = i * PM_REGION_BYTES;
 		break;
 	case PM_RECOVERY_ECC:
-		for (i = 0; i < LINES && n < PM_MAX_LINES; i++)
+		for (i = 0; i < LINES && n < solverLimits[STRAT_ECC]; i++)
 			if (lineState[i])
 				map->addr[n++] = i * PM_LINE_BYTES;
 		break;

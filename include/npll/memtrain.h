@@ -36,5 +36,7 @@ extern bool (*H_MemTrainHaveResult)(void);
 extern void (*H_MemTrainBootDone)(void);
 /* with SFFS mounted: give a saved MEM1 map to MINI */
 extern void (*H_MemTrainLoadMap)(void);
+/* give the loaded maps to a MINI which was just started */
+extern void (*H_MemTrainSendMaps)(void);
 
 #endif /* _MEMTRAIN_H */

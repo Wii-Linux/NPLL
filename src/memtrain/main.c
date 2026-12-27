@@ -3,7 +3,8 @@
  *
  * Copyright (C) 2026 Techflash
  *
- * Finds the slowest idle clock at which MEM1 survives suspend, either
+ * Finds the slowest idle clock at which MEM1 survives suspend (or, for live clock
+ * switching, which clocks it survives being switched between), either
  * untouched or with a recovery method MINI can apply.  Broadway fills MEM1
  * with a pattern, MINI suspends, and after the resume Broadway looks for words
  * that changed.
@@ -63,8 +64,10 @@
 
 #define PM_CODE_SUPPORTED 0x00800000u
 #define PM_CODE_SUSPEND   0x00800001u
+#define PM_CODE_CLK_SWITCH 0x00800004u
+#define PM_SWITCHED       BIT(31)
 #define PM_MAGIC          0x574c6e78u
-#define PM_VERSION_NEEDED 0x00010003u
+#define PM_VERSION_NEEDED 0x00010007u
 #define WAKE_TIMEOUT      2u
 #define OPT_LED_ON        BIT(0)
 #define OPT_KEEP_FAN      BIT(2)
@@ -84,6 +87,31 @@ static const struct speed speeds[MT_SPEEDS] = {
 	{ PM_IDLE_DIV_97MHZ, "97.2MHz" },
 	{ PM_IDLE_DIV_121MHZ, "121.5MHz" },
 	{ PM_IDLE_DIV_162MHZ, "162MHz" },
+};
+
+/*
+ * Live switching.  It isn't hash checked in normal use, so it has to be surer than
+ * suspend: more quiet cycles, and far more verification.  Cycles are cheap, nothing
+ * is powered down.  It still has to be quick enough that people will run it.
+ */
+#define LIVE_CLOCKS         3
+#define LIVE_PROBE_CYCLES   8     /* per transition */
+#define PROBE_CYCLES        100
+#define LIVE_QUIET_CYCLES   200
+#define LIVE_VERIFY_CYCLES  200
+/*
+ * durationMin is how long the whole run takes if nothing goes wrong: what isn't
+ * spent on the other checks is split between training and verifying.
+ */
+#define LIVE_OTHER_SECONDS  90
+#define LIVE_PHASE_SECONDS  ((durationMin * 60 - LIVE_OTHER_SECONDS) / 2)
+/* how much counts as the newest writes, when reporting where damage is */
+#define NEWEST_BYTES        0x00100000u
+
+static const struct speed liveSpeeds[LIVE_CLOCKS] = {
+	{ PM_IDLE_DIV_194MHZ, "194.4MHz" },
+	{ PM_IDLE_DIV_162MHZ, "162MHz" },
+	{ PM_IDLE_DIV_138MHZ, "138.9MHz" },
 };
 
 extern u8 __payload_start[], __payload_end[];
@@ -567,10 +595,42 @@ static void ledShow(void) {
 	sync();
 }
 
+/* for requests where MINI takes Broadway down, and restarts it afterwards */
+static void cpuoff(u32 code, const u32 *args, struct ipcReq *reply) {
+	static u32 tag;
+
+	/* what has been filled in so far isn't part of flushSelf() */
+	dcache_flush(result, sizeof(*result));
+	cpuCtxPhysSlot = (u32)(uintptr_t)virtToPhys(&cpuCtx);
+	dcache_flush(&cpuCtxPhysSlot, 4);
+
+	if (CPU_SaveContext(&cpuCtx) == 0) {
+		flushSelf();
+		tag = ipcPost(code, args);
+		flushSelf();
+
+		/*
+		 * A refusal is the only way a reply can show up before the resume, and it
+		 * comes back at once: MINI waits 5ms before it touches us if it accepts
+		 */
+		mdelay(2);
+		if (ipcPending()) {
+			ipcRecv(code, tag, reply);
+			halt("MINI refused the request");
+		}
+		dozeForever();
+	}
+
+	/* we just resumed, move the legacy blocks back to the AHB */
+	HW_AIPPROT = HW_AIPPROT | AIPPROT_ENAHBIOPI;
+	sync();
+	ledShow();
+	ipcRecv(code, tag, reply);
+}
+
 static void suspend(u32 fxdiv, u32 mapPhys, struct suspendResult *res) {
 	struct ipcReq reply;
 	u32 args[6], holdMs;
-	static u32 tag;
 
 	ledOn = !ledOn;
 	ledShow();
@@ -584,34 +644,38 @@ static void suspend(u32 fxdiv, u32 mapPhys, struct suspendResult *res) {
 	args[4] = fxdiv;
 	args[5] = mapPhys;
 
-	cpuCtxPhysSlot = (u32)(uintptr_t)virtToPhys(&cpuCtx);
-	dcache_flush(&cpuCtxPhysSlot, 4);
-
-	if (CPU_SaveContext(&cpuCtx) == 0) {
-		flushSelf();
-		tag = ipcPost(PM_CODE_SUSPEND, args);
-		flushSelf();
-
-		/*
-		 * A refusal is the only way a reply can show up before the resume, and it
-		 * comes back at once: MINI waits 5ms before it touches us if it accepts
-		 */
-		mdelay(2);
-		if (ipcPending()) {
-			ipcRecv(PM_CODE_SUSPEND, tag, &reply);
-			halt("MINI refused the suspend request");
-		}
-		dozeForever();
-	}
-
-	/* we just resumed, move the legacy blocks back to the AHB */
-	HW_AIPPROT = HW_AIPPROT | AIPPROT_ENAHBIOPI;
-	sync();
-	ledShow();
-	ipcRecv(PM_CODE_SUSPEND, tag, &reply);
+	cpuoff(PM_CODE_SUSPEND, args, &reply);
 	if (!reply.args[0])
 		halt("MINI reports a bad suspend request");
 
+	res->fixed = reply.args[1];
+	res->uncorrectable = reply.args[2];
+}
+
+/* 0 for the stock clock, else 1 + the index in liveSpeeds[] */
+static u32 curClock;
+
+static void switchTo(u32 to, const struct pm_recovery_map *map, struct suspendResult *res) {
+	struct ipcReq reply;
+	u32 args[6] = { 0 };
+
+	res->fixed = res->uncorrectable = 0;
+	if (to == curClock)
+		return;
+
+	ledOn = !ledOn;
+	ledShow();
+
+	args[0] = (ledOn ? OPT_LED_ON : 0) | OPT_KEEP_FAN | OPT_KEEP_VI | OPT_NO_VERIFY;
+	args[1] = (u32)(uintptr_t)virtToPhys((const void *)CPU_ResumeEntry);
+	args[2] = to ? liveSpeeds[to - 1].fxdiv : 0;
+	args[3] = (u32)(uintptr_t)virtToPhys(map);
+
+	cpuoff(PM_CODE_CLK_SWITCH, args, &reply);
+	if (!(reply.args[0] & PM_SWITCHED))
+		halt("MINI refused the clock switch");
+
+	curClock = to;
 	res->fixed = reply.args[1];
 	res->uncorrectable = reply.args[2];
 }
@@ -628,12 +692,23 @@ static void patternParams(u32 pass, u32 *key, u32 *inv) {
 	*inv = (pass & 1) ? ~0u : 0;
 }
 
+static u32 fillStart;
+/* bad words among the last NEWEST_BYTES which were filled, in the last compare */
+static u32 newestBad;
+/* and which MiBs had bad words in them */
+static u32 badMiBs;
+
+static void randomFillStart(void) {
+	fillStart = rnd() % (PM_MEM1_BYTES / NEWEST_BYTES) * NEWEST_BYTES;
+}
+
 static void fillMEM1(u32 pass) {
-	u32 a, i, key, inv;
+	u32 a, i, n, key, inv;
 	vu32 *p;
 
 	patternParams(pass, &key, &inv);
-	for (a = 0; a < PM_MEM1_BYTES; a += LINE) {
+	for (n = 0; n < PM_MEM1_BYTES; n += LINE) {
+		a = (fillStart + n) % PM_MEM1_BYTES;
 		p = (vu32 *)(MEM1_CACHED_BASE + a);
 
 		if (a == SKIP_LINE)
@@ -668,6 +743,8 @@ static u32 compareMEM1(u32 pass, u32 *printed) {
 	int isNew;
 
 	cycleLogged = 0;
+	newestBad = 0;
+	badMiBs = 0;
 	patternParams(pass, &key, &inv);
 	for (a = 0; a < PM_MEM1_BYTES; a += LINE) {
 		p = (vu32 *)(MEM1_CACHED_BASE + a);
@@ -684,6 +761,9 @@ static u32 compareMEM1(u32 pass, u32 *printed) {
 			if (got == want)
 				continue;
 			bad++;
+			badMiBs |= BIT(a >> 20);
+			if ((a + PM_MEM1_BYTES - fillStart) % PM_MEM1_BYTES >= PM_MEM1_BYTES - NEWEST_BYTES)
+				newestBad++;
 
 			isNew = solverBadWord(a + i * 4, got ^ want);
 
@@ -741,6 +821,17 @@ static void printWordList(void) {
 		printf("    ...%u more not listed\r\n", solverStats.words - n);
 }
 
+/* a map with nothing to repair, only the flags */
+static struct pm_recovery_map noRepair __attribute__((aligned(32)));
+
+static void setNoRepair(u32 magic, u32 flags) {
+	noRepair.magic = magic;
+	noRepair.method = PM_RECOVERY_NONE | flags;
+	noRepair.count = 0;
+	noRepair.fxdiv = 0;
+	dcache_flush(&noRepair, sizeof(noRepair));
+}
+
 /* returns how many words went bad without suspending, resets the solver */
 static u32 fullSpeedRounds(const char *name) {
 	u32 pass, bad = 0, printed = 0;
@@ -793,6 +884,7 @@ static int verify(const struct speed *speed, u32 method) {
 
 	for (pass = 0; pass < cycles; pass++) {
 		solverCycleBegin();
+		randomFillStart();
 		fillMEM1(pass);
 		suspend(speed->fxdiv, (u32)(uintptr_t)virtToPhys(&mapBuf), &res);
 		bad = compareMEM1(pass, &printed);
@@ -809,8 +901,44 @@ static int verify(const struct speed *speed, u32 method) {
 	return 1;
 }
 
+/*
+ * Which writes get lost without committing isn't something to make assumptions about:
+ * just try both ways, and see which one does worse.  Index 0 is with, 1 is without.
+ */
+static int commitNeeded(const u32 *words, const u32 *cycles) {
+	printf("  with commit: %u bad words in %u cycles, without: %u in %u\r\n",
+	       words[0], cycles[0], words[1], cycles[1]);
+	result->probeWords[0] = words[0];
+	result->probeWords[1] = words[1];
+
+	/* more than half again as bad without it, per cycle */
+	return 2 * (u64)words[1] * cycles[0] > 3 * (u64)words[0] * cycles[1];
+}
+
+/* whether committing the newest writes first makes a difference */
+static int probeSuspendCommit(const struct speed *speed) {
+	struct suspendResult res;
+	u32 pass, without, words[2] = { 0 }, cycles[2] = { 0 }, printed = 0;
+
+	printf("%s: checking whether the newest writes need committing, %u cycles\r\n", speed->name, PROBE_CYCLES);
+	solverReset();
+	for (pass = 0; pass < PROBE_CYCLES; pass++) {
+		without = pass & 1;
+		setNoRepair(PM_RECOVERY_MAGIC, without ? PM_RECOVERY_NO_COMMIT : 0);
+		solverCycleBegin();
+		randomFillStart();
+		fillMEM1(pass);
+		suspend(speed->fxdiv, (u32)(uintptr_t)virtToPhys(&noRepair), &res);
+		words[without] += compareMEM1(pass, &printed);
+		cycles[without]++;
+		solverCycleEnd();
+	}
+	return commitNeeded(words, cycles);
+}
+
 /* returns 1 with *method set if this clock is usable */
-static int train(const struct speed *speed, const struct pm_recovery_map *seed, struct mtSpeed *summary, u32 *method) {
+static int train(const struct speed *speed, const struct pm_recovery_map *seed, struct mtSpeed *summary, u32 *method,
+		 u32 flags) {
 	u64 t;
 	struct suspendResult res;
 	u32 start, now, pass = 0, printed = 0, fillTicks = 0, compareTicks = 0, bad;
@@ -829,10 +957,12 @@ static int train(const struct speed *speed, const struct pm_recovery_map *seed, 
 		solverCycleBegin();
 
 		t = mftb();
+		randomFillStart();
 		fillMEM1(pass);
 		fillTicks = (u32)(mftb() - t);
 
-		suspend(speed->fxdiv, 0, &res);
+		setNoRepair(PM_RECOVERY_MAGIC, flags);
+		suspend(speed->fxdiv, (u32)(uintptr_t)virtToPhys(&noRepair), &res);
 
 		t = mftb();
 		bad = compareMEM1(pass, &printed);
@@ -898,13 +1028,262 @@ static int train(const struct speed *speed, const struct pm_recovery_map *seed, 
 	return 1;
 }
 
+static u32 edgeCount[LIVE_CLOCKS + 1][LIVE_CLOCKS + 1];
+static u32 clockBad[LIVE_CLOCKS], clockCycles[LIVE_CLOCKS];
+/* the least used way out of the current clock, mask being the liveSpeeds[] in use */
+static u32 nextClock(u32 mask) {
+	u32 to, best = 0, bestCount = ~0u, ties = 0;
+
+	for (to = 0; to <= LIVE_CLOCKS; to++) {
+		if (to == curClock || (to && !(mask & BIT(to - 1))))
+			continue;
+		if (edgeCount[curClock][to] < bestCount) {
+			bestCount = edgeCount[curClock][to];
+			best = to;
+			ties = 1;
+		}
+		else if (edgeCount[curClock][to] == bestCount && !(rnd() % ++ties))
+			best = to;
+	}
+	edgeCount[curClock][best]++;
+	return best;
+}
+
+/* fill, switch to another clock, stay there for a bit, compare */
+static u32 liveCycle(u32 pass, u32 mask, const struct pm_recovery_map *map, struct suspendResult *res,
+		     u32 *printed) {
+	u32 from = curClock, to, bad, r;
+
+	randomFillStart();
+	fillMEM1(pass);
+	to = nextClock(mask);
+	switchTo(to, map, res);
+
+	/* mostly none, but it has to keep its contents while running there too */
+	r = rnd() % 100;
+	if (r >= 99)
+		mdelay(rndRange(1000, 5000));
+	else if (r >= 95)
+		mdelay(rndRange(10, 500));
+
+	bad = compareMEM1(pass, printed);
+	if (from) {
+		clockBad[from - 1] += bad;
+		clockCycles[from - 1]++;
+	}
+	if (to) {
+		clockBad[to - 1] += bad;
+		clockCycles[to - 1]++;
+	}
+	return bad;
+}
+
+/* the same as probeSuspendCommit(), for live switching */
+static int probeCommit(u32 mask) {
+	struct suspendResult res;
+	u32 pass, total, without, words[2] = { 0 }, cycles[2] = { 0 }, states = 1, printed = 0, i;
+
+	for (i = 0; i < LIVE_CLOCKS; i++)
+		states += (mask >> i) & 1;
+	total = LIVE_PROBE_CYCLES * states * (states - 1);
+
+	printf("Checking whether the newest writes need committing, %u cycles\r\n", total);
+	solverReset();
+	for (pass = 0; pass < total; pass++) {
+		/* at random, so that both get to see every transition */
+		without = rnd() & 1;
+		setNoRepair(PM_LIVE_MAGIC, without ? PM_RECOVERY_NO_COMMIT : 0);
+		solverCycleBegin();
+		words[without] += liveCycle(pass, mask, &noRepair, &res, &printed);
+		cycles[without]++;
+		solverCycleEnd();
+	}
+	switchTo(0, &noRepair, &res);
+
+	return commitNeeded(words, cycles);
+}
+
+static void noteCycle(struct mtAttempt *att, u32 bad) {
+	att->cycles++;
+	if (!bad)
+		return;
+
+	att->badCycles++;
+	if (bad > att->words) {
+		att->words = bad;
+		att->mibs = (u32)__builtin_popcount(badMiBs);
+		att->newest = newestBad;
+	}
+}
+
+/* train and verify one set of clocks and flags, returns 1 with mapBuf filled in if it holds up */
+static int liveAttempt(u32 mask, u32 flags, struct mtAttempt *att) {
+	struct suspendResult res;
+	u32 start, now, pass = 0, printed = 0, method, clocks = 0, totalFixed = 0, bad, i;
+	enum solverVerdict verdict;
+
+	for (i = 0; i < LIVE_CLOCKS; i++)
+		if (mask & BIT(i))
+			clocks |= PM_LIVE_CLOCK_BIT(liveSpeeds[i].fxdiv);
+
+	printf("Training live switching, clocks %x, %s, %s refresh\r\n", clocks,
+	       flags & PM_RECOVERY_NO_COMMIT ? "no commit" : "commit",
+	       flags & PM_RECOVERY_STOCK_REFRESH ? "stock" : "scaled");
+	att->clocks = clocks;
+	att->flags = flags;
+	setNoRepair(PM_LIVE_MAGIC, flags);
+	solverReset();
+	start = rtcSeconds();
+	do {
+		solverCycleBegin();
+		noteCycle(att, liveCycle(pass, mask, &noRepair, &res, &printed));
+		solverCycleEnd();
+		pass++;
+
+		now = rtcSeconds() - start;
+		verdict = solverVerdict(now, &method);
+		if (!(pass % 50))
+			printStatus(now);
+	} while (verdict == VERDICT_CONTINUE || (verdict == VERDICT_PASS && now < LIVE_PHASE_SECONDS));
+	switchTo(0, &noRepair, &res);
+	att->distinct = solverStats.words;
+
+	printStatus(now);
+	printWordList();
+	if (verdict == VERDICT_FAIL)
+		return 0;
+
+	solverBuildMap(method, &mapBuf.map);
+	mapBuf.map.magic = PM_LIVE_MAGIC;
+	mapBuf.map.method = method | flags;
+	mapBuf.map.fxdiv = clocks;
+	dcache_flush(&mapBuf, sizeof(mapBuf));
+
+	printf("Verifying with recovery '%s', %u entries\r\n", methodNames[method], mapBuf.map.count);
+	start = rtcSeconds();
+	for (pass = 0; pass < LIVE_VERIFY_CYCLES || rtcSeconds() - start < LIVE_PHASE_SECONDS; pass++) {
+		solverCycleBegin();
+		bad = liveCycle(pass, mask, &mapBuf.map, &res, &printed);
+		solverCycleEnd();
+		noteCycle(att, bad);
+		totalFixed += res.fixed;
+		if (bad || res.uncorrectable) {
+			printf("  FAILED at cycle %u: %u bad words left, %u fixed, %u uncorrectable lines\r\n",
+			       pass + 1, bad, res.fixed, res.uncorrectable);
+			printCycleLog();
+			switchTo(0, &mapBuf.map, &res);
+			return 0;
+		}
+	}
+	switchTo(0, &mapBuf.map, &res);
+	att->passed = 1;
+	printf("  passed %u cycles, MINI repaired %u in total\r\n", pass, totalFixed);
+	return 1;
+}
+
+static void __attribute__((noreturn)) liveDone(enum mtStatus status, u32 start) {
+	u32 i;
+
+	for (i = 0; i < LIVE_CLOCKS; i++) {
+		result->speed[i].words = clockBad[i];
+		result->speed[i].cycles = clockCycles[i];
+	}
+	printf("total %us\r\n", rtcSeconds() - start);
+	returnToNPLL(status, rtcSeconds() - start);
+}
+
+/* must be at the stock clock */
+static void liveCheckStuck(u32 start) {
+	if (!fullSpeedRounds("Full-speed check"))
+		return;
+
+	printWordList();
+	puts("RESULT: MEM1 is stuck, power off the console");
+	liveDone(MT_STUCK, start);
+}
+
+static void __attribute__((noreturn)) trainLive(void) {
+	struct suspendResult res;
+	u32 i, j, mask = 0, flags, worst, start, words;
+	struct mtAttempt spare, *att;
+
+	solverLimits[STRAT_WORDS] = PM_LIVE_MAX_WORDS;
+	solverLimits[STRAT_FULL] = PM_LIVE_MAX_REGIONS;
+	solverLimits[STRAT_ECC] = PM_LIVE_MAX_LINES;
+	solverQuietCycles = LIVE_QUIET_CYCLES;
+
+	start = rtcSeconds();
+	baseline();
+
+	/* clocks which can't even be run at are out, nothing can repair that */
+	for (i = 0; i < LIVE_CLOCKS; i++) {
+		result->speed[i].fxdiv = liveSpeeds[i].fxdiv;
+		setNoRepair(PM_LIVE_MAGIC, 0);
+		switchTo(i + 1, &noRepair, &res);
+		words = fullSpeedRounds(liveSpeeds[i].name);
+		setNoRepair(PM_LIVE_MAGIC, 0);
+		switchTo(0, &noRepair, &res);
+		if (words) {
+			result->speed[i].outcome = MT_UNSTABLE;
+			clockBad[i] = words;
+			liveCheckStuck(start);
+		}
+		else
+			mask |= BIT(i);
+	}
+
+	while (mask) {
+		for (i = 0; i < LIVE_CLOCKS; i++)
+			if (mask & BIT(i))
+				clockBad[i] = clockCycles[i] = 0;
+
+		flags = probeCommit(mask) ? 0 : PM_RECOVERY_NO_COMMIT;
+		liveCheckStuck(start);
+
+		/* the cheapest set of flags first, give up on a clock once all have failed */
+		while (true) {
+			att = result->numAttempts < MT_ATTEMPTS ? &result->attempts[result->numAttempts++] : &spare;
+			memset(att, 0, sizeof(*att));
+			if (liveAttempt(mask, flags, att)) {
+				for (i = 0; i < LIVE_CLOCKS; i++)
+					if (mask & BIT(i))
+						result->speed[i].outcome = MT_PASSED;
+				for (j = 0; j < sizeof(result->map) / sizeof(result->map[0]) && j < sizeof(mapBuf) / 4; j++)
+					result->map[j] = mapBuf.raw[j];
+				puts("RESULT: live switching is usable");
+				liveDone(MT_PASS, start);
+			}
+			liveCheckStuck(start);
+
+			if (flags & PM_RECOVERY_NO_COMMIT)
+				flags &= ~PM_RECOVERY_NO_COMMIT;
+			else if (!(flags & PM_RECOVERY_STOCK_REFRESH))
+				flags |= PM_RECOVERY_STOCK_REFRESH;
+			else
+				break;
+		}
+
+		worst = LIVE_CLOCKS;
+		for (i = 0; i < LIVE_CLOCKS; i++)
+			if ((mask & BIT(i)) && (worst == LIVE_CLOCKS || clockBad[i] > clockBad[worst]))
+				worst = i;
+		printf("Giving up on %s\r\n", liveSpeeds[worst].name);
+		result->speed[worst].outcome = MT_FAILED;
+		mask &= ~BIT(worst);
+	}
+
+	puts("RESULT: live switching is not usable");
+	liveDone(MT_UNUSABLE, start);
+}
+
 void trainMain(void) {
 	struct ipcReq reply;
-	u32 args[6] = { 0 }, tag, i, j, method, start, first = 0, badClocks;
-	int bootIOS;
+	u32 args[6] = { 0 }, tag, i, j, method, start, first = 0, badClocks, flags;
+	int bootIOS, usable = 0;
+	uint live;
 
 	tinyUGInit();
-	puts("\r\n=== MEM1 suspend training ===");
+	puts("\r\n=== MEM1 training ===");
 	printf("HW_VERSION=%08x\r\n", HW_VERSION);
 
 	ipcInit();
@@ -925,7 +1304,9 @@ void trainMain(void) {
 	}
 	if (largePriority)
 		solverQuietCycles = QUIET_CYCLES_LARGE;
-	printf("Duration %u minutes, %s suspends\r\n", durationMin, largePriority ? "large" : "small");
+	live = result->magic == MT_MAGIC_PENDING && result->live;
+	printf("Duration %u minutes, %s\r\n", durationMin,
+	       live ? "live switching" : largePriority ? "large suspends" : "small suspends");
 
 	bootIOS = result->magic == MT_MAGIC_PENDING ? result->bootIOS : -1;
 	appending = result->magic == MT_MAGIC_PENDING && result->append;
@@ -938,6 +1319,12 @@ void trainMain(void) {
 	memset(result, 0, sizeof(*result));
 	result->bootIOS = bootIOS;
 	result->badClocks = badClocks;
+	result->live = live;
+	if (live) {
+		puts("keeping a copy of MEM1");
+		copyMEM1(MEM1_BACKUP, MEM1_CACHED_BASE);
+		trainLive();
+	}
 	for (i = 0; i < MT_SPEEDS; i++)
 		result->speed[i].fxdiv = speeds[i].fxdiv;
 
@@ -974,21 +1361,35 @@ void trainMain(void) {
 			continue;
 		}
 
-		/* what the saved map says only holds for its own clock */
-		if (!train(&speeds[i], appending && i == first ? &seedBuf.map : 0, &result->speed[i], &method)) {
+		/* a saved map already knows whether to commit */
+		if (appending && i == first)
+			flags = seedBuf.map.method & PM_RECOVERY_NO_COMMIT;
+		else {
+			flags = probeSuspendCommit(&speeds[i]) ? 0 : PM_RECOVERY_NO_COMMIT;
 			checkStuck(&speeds[i], &result->speed[i], start);
-			continue;
 		}
 
-		/* before the check below, which throws the training data away */
-		solverBuildMap(method, &mapBuf.map);
-		checkStuck(&speeds[i], &result->speed[i], start);
+		/* without committing first, and if that doesn't hold up, with */
+		while (true) {
+			/* what the saved map says only holds for its own clock */
+			if (train(&speeds[i], appending && i == first ? &seedBuf.map : 0, &result->speed[i], &method, flags)) {
+				/* before the check below, which throws the training data away */
+				solverBuildMap(method, &mapBuf.map);
+				mapBuf.map.method |= flags;
+				checkStuck(&speeds[i], &result->speed[i], start);
 
-		if (!verify(&speeds[i], method)) {
-			result->speed[i].outcome = MT_VERIFY_FAILED;
+				usable = verify(&speeds[i], method);
+				if (usable)
+					break;
+				result->speed[i].outcome = MT_VERIFY_FAILED;
+			}
 			checkStuck(&speeds[i], &result->speed[i], start);
-			continue;
+			if (!(flags & PM_RECOVERY_NO_COMMIT))
+				break;
+			flags = 0;
 		}
+		if (!usable)
+			continue;
 
 		/* hand back the map which was just verified, with its clock */
 		for (j = 0; j < sizeof(result->map) / sizeof(result->map[0]) && j < sizeof(mapBuf) / 4; j++)

@@ -348,7 +348,7 @@ static struct menu eepMenu = {
 	.entryCapacity = 3,
 };
 
-static struct menuEntry toolsMemTrainEntry = { .name = "MEM1 Suspend Training", .selected = UI_SwitchCB };
+static struct menuEntry toolsMemTrainEntry = { .name = "MEM1 Training", .selected = UI_SwitchCB };
 static struct menuEntry toolsOTPEntry = { .name = "OTP Viewer", .selected = UI_SwitchCB, .data = { (uintptr_t)&otpMenu } };
 static struct menuEntry toolsEEPEntry = { .name = "SEEPROM Viewer", .selected = UI_SwitchCB, .data = { (uintptr_t)&eepMenu } };
 

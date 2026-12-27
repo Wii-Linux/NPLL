@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <npll/memtrain.h>
 #include <npll/allocator.h>
 #include <npll/block.h>
 #include <npll/cache.h>
@@ -1248,12 +1249,15 @@ static void preEntryHook(void) {
 			preEntryMINISD = false;
 		}
 		/* we need to ask it for things, so sync back up with it */
-		else if (preEntryMINISD) {
+		else {
 			err = MINI_Init();
 			if (err != MINI_OK) {
 				log_printf(LOG_ERROR, "MINI_Init after reload failed: %d\r\n", err);
 				preEntryMINISD = false;
 			}
+			/* the new one has none of the MEM1 maps; the 'boot' build has no use for them */
+			else if (!preEntryMINISD)
+				H_MemTrainSendMaps();
 		}
 	}
 	if (preEntryMINISD) {

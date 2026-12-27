@@ -73,6 +73,7 @@ enum MINI_Err (*MINI_Init)(void) = noMINI;
 enum MINI_Err (*MINI_IPCPost)(u32 code, u32 tag, uint num_args, ...) = noIPCPost;
 
 void (*H_MemTrainLoadMap)(void) = D_Nop;
+void (*H_MemTrainSendMaps)(void) = D_Nop;
 #ifndef EMBEDDED
 bool (*H_MemTrainHaveResult)(void) = noResult;
 void (*H_MemTrainBootDone)(void) = D_Nop;

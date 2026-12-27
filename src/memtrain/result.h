@@ -31,7 +31,8 @@ enum mtOutcome {
 	MT_FAILED,        /* damage can't be covered */
 	MT_VERIFY_FAILED, /* covered on paper, but verification found damage */
 	MT_BROKE_MEM1,    /* MEM1 stayed bad at full speed afterwards */
-	MT_SKIPPED        /* known to do that, from the saved map */
+	MT_SKIPPED,       /* known to do that, from the saved map */
+	MT_UNSTABLE       /* live: MEM1 doesn't hold its contents while running at it */
 };
 
 #define MT_SPEEDS 4
@@ -51,6 +52,19 @@ struct mtSpeed {
 	uint fxdiv, outcome, words, cycles, bursts;
 };
 
+/* one go at training live switching, for the result screen */
+#define MT_ATTEMPTS 9
+
+struct mtAttempt {
+	uint clocks;     /* PM_LIVE_CLOCK_BIT()s */
+	uint flags;      /* PM_RECOVERY_* flags */
+	uint passed;
+	uint cycles, badCycles;
+	uint distinct;   /* different words seen going bad in training */
+	/* the worst cycle: bad words, how many MiBs they were in, how many were among the newest writes */
+	uint words, mibs, newest;
+};
+
 struct mtResult {
 	uint magic;
 	enum mtStatus status;
@@ -65,10 +79,14 @@ struct mtResult {
 	uint largePriority;  /* from NPLL, only try the longer suspends */
 	uint badClocks;      /* MT_CLOCK_BIT()s: from NPLL, clocks to skip */
 	uint recorded;       /* set by NPLL once an MT_STUCK result is saved */
+	uint live;           /* from NPLL, train live clock switching instead of suspend */
+	uint probeWords[2];  /* bad words in the last commit probe: with it, without it */
+	uint numAttempts;
+	struct mtAttempt attempts[MT_ATTEMPTS];
 
 	/*
 	 * A struct pm_recovery_map: the result, valid if status == MT_PASS (and on the
-	 * way in, the saved map to add to)
+	 * way in, the saved map to add to).  For live training, it's a live map.
 	 */
 	uint map[4 + PM_MAX_WORDS] __attribute__((aligned(32)));
 };
