@@ -104,8 +104,8 @@ static struct cpuTypePair _detectCPU(void) {
 	case 0x00083214: return (struct cpuTypePair){ CPU_TYPE_GEKKO, "Gekko DD2.4e" };
 	case 0x00083410: return (struct cpuTypePair){ CPU_TYPE_GEKKO, "Gekko DD4.0" };
 	/*
-	 * DD2.0 primarily seen in retail, one early French retail
-	 * console seen with a DD1.3.
+	 * DD1.2 was the first retail revision.  DD1.xi variants not seen in retail.
+	 * DD2.0 is the most common revision.
 	 */
 	case 0x00087100: return (struct cpuTypePair){ CPU_TYPE_BROADWAY, "Broadway DD1.0" };
 	case 0x00087110: return (struct cpuTypePair){ CPU_TYPE_BROADWAY, "Broadway DD1.01" };
